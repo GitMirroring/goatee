@@ -1,6 +1,6 @@
 -- This file is part of Goatee.
 --
--- Copyright 2014-2015 Bryan Gardiner
+-- Copyright 2014-2016 Bryan Gardiner
 --
 -- Goatee is free software: you can redistribute it and/or modify
 -- it under the terms of the GNU Affero General Public License as published by
@@ -53,7 +53,7 @@ module Game.Goatee.Ui.Qt.Common (
   toolOrdering,
   toolToColor,
   -- * Miscellaneous
-  fileFiltersForSgf,
+  --TODO fileFiltersForSgf,
   coordRange,
   toggle,
   ) where
@@ -70,19 +70,12 @@ import Game.Goatee.Lib.Monad
 import Game.Goatee.Lib.Parser
 import Game.Goatee.Lib.Tree
 import Game.Goatee.Lib.Types
-import Graphics.UI.Gtk (
-  ButtonsType (ButtonsOk),
-  FileFilter,
-  MessageType (MessageWarning),
-  MouseButton,
-  Widget,
-  Window,
-  dialogRun,
-  fileFilterAddPattern, fileFilterNew, fileFilterSetName,
-  messageDialogNew,
-  widgetDestroy,
-  )
+import qualified Graphics.UI.Qtah.Widgets.QMessageBox as QMessageBox
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 import System.FilePath (takeFileName)
+
+--TODO
+type MouseButton = Int
 
 -- | A class for monads that provide the features required to be used with a
 -- 'UiCtrl'.  The type must have a 'MonadGo' instance and also provide access to
@@ -130,7 +123,7 @@ initialUiGoState = UiGoState
   , uiGoMakesDirty = False
   }
 
--- | A controller for the GTK+ UI.  A controller corresponds to a single open
+-- | A controller for the UI.  A controller corresponds to a single open
 -- game.
 --
 -- The controller is agnostic to the type of Go monad it is used with, as long
@@ -206,8 +199,8 @@ class MonadUiGo go => UiCtrl go ui | ui -> go where
     openBoard ui Nothing .
 
     -- Show variations of the current move rather than child variations by
-    -- default.  The GTK+ UI always renders child variations when told to, even
-    -- when there's only a single child, so this puts less noise on the board.
+    -- default.  The UI always renders child variations when told to, even when
+    -- there's only a single child, so this puts less noise on the board.
     cursorNode .
     execGo (modifyVariationMode $ const $ VariationMode ShowCurrentVariations True) .
     rootCursor .
@@ -222,16 +215,15 @@ class MonadUiGo go => UiCtrl go ui | ui -> go where
       Right collection -> case collectionTrees collection of
         [root] -> Right <$> openBoard ui (Just file) root
         root0:_:_ -> do
-          dialog <- messageDialogNew Nothing []
-                    MessageWarning
-                    ButtonsOk
-                    ("The file " ++ file ++ " contains multiple game trees.  Goatee only " ++
-                     "supports single-tree collections at this time.  Only the first tree " ++
-                     "will be presented, and saving the game will write a file containing " ++
-                     "only the first tree.\n\n" ++
-                     "Saving the game will not overwrite the existing file by default.")
-          dialogRun dialog
-          widgetDestroy dialog
+          parent <- maybe (return QWidget.null) getMainWindow ui
+          QMessageBox.warning
+            parent
+            "Game load warning"
+            ("The file " ++ file ++ " contains multiple game trees.  Goatee only " ++
+             "supports single-tree collections at this time.  Only the first tree " ++
+             "will be presented, and saving the game will write a file containing " ++
+             "only the first tree.\n\n" ++
+             "Saving the game will not overwrite the existing file by default.")
           Right <$> openBoard ui Nothing root0
         [] -> return $ Left "Invalid game file, it contains no game trees."
       Left err -> return $ Left err
@@ -696,6 +688,7 @@ toolToColor ToolAssignBlack = Black
 toolToColor ToolAssignWhite = White
 toolToColor other = error $ "toolToColor is invalid for " ++ show other ++ "."
 
+{-TODO
 -- | Creates a list of 'FileFilter's that should be used in 'FileChooser's that
 -- are working with SGF files.
 fileFiltersForSgf :: IO [FileFilter]
@@ -707,6 +700,7 @@ fileFiltersForSgf = do
   fileFilterSetName all "All files (*)"
   fileFilterAddPattern all "*"
   return [sgf, all]
+-}
 
 -- | The name to display in the UI for a game that has not yet been saved to
 -- disk.

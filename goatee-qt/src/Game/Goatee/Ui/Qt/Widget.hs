@@ -20,9 +20,10 @@
 -- | Provides wrappers around regular GTK+ widgets, adding support for assigning
 -- to widget values without firing signal handlers.
 module Game.Goatee.Ui.Qt.Widget (
-  -- * Entry
-  GoateeEntry, goateeEntryWidget, goateeEntryNew, goateeEntryGetText, goateeEntrySetText,
-  goateeEntryOnChange,
+  -- * LineEdit
+  GoateeLineEdit, goateeLineEditWidget, goateeLineEditNew,
+  goateeLineEditGetText, goateeLineEditSetText,
+  goateeLineEditOnChange,
   -- * Spin button
   GoateeSpinButton, goateeSpinButtonNewWithRange, goateeSpinButtonWidget, goateeSpinButtonGetValue,
   goateeSpinButtonSetValue, goateeSpinButtonOnSpinned,
@@ -46,26 +47,27 @@ import Graphics.UI.Gtk (
   spinButtonNewWithRange, spinButtonSetValue,
   )
 
-data GoateeEntry = GoateeEntry Entry Latch
+data GoateeLineEdit = GoateeLineEdit QLineEdit.QLineEdit Latch
 
-goateeEntryNew :: IO GoateeEntry
-goateeEntryNew = GoateeEntry <$> entryNew <*> newLatch
+goateeLineEditNew :: IO GoateeLineEdit
+goateeLineEditNew = GoateeLineEdit <$> QLineEdit.new <*> newLatch
 
-goateeEntryWidget :: GoateeEntry -> Entry
-goateeEntryWidget (GoateeEntry entry _) = entry
+goateeLineEditWidget :: GoateeLineEdit -> QLineEdit
+goateeLineEditWidget (GoateeLineEdit lineEdit _) = lineEdit
 
-goateeEntryGetText :: GoateeEntry -> IO String
-goateeEntryGetText (GoateeEntry entry _) = get entry entryText
+goateeLineEditGetText :: GoateeLineEdit -> IO String
+goateeLineEditGetText (GoateeLineEdit lineEdit _) = QLineEdit.text lineEdit
 
--- | Sets an entry's value without firing handlers registered through
--- 'goateeEntryOnChange'.
-goateeEntrySetText :: GoateeEntry -> String -> IO ()
-goateeEntrySetText (GoateeEntry entry latch) value =
-  withLatchOn latch $ set entry [entryText := value]
+-- | Sets an line edit's value without firing handlers registered through
+-- 'goateeLineEditOnChange'.
+goateeLineEditSetText :: GoateeLineEdit -> String -> IO ()
+goateeLineEditSetText (GoateeLineEdit lineEdit latch) value =
+  withLatchOn latch $ QLineEdit.setText lineEdit value
 
-goateeEntryOnChange :: GoateeEntry -> (String -> IO ()) -> IO ()
-goateeEntryOnChange (GoateeEntry entry latch) handler =
-  onEntryChange entry $ \value -> whenLatchOff latch $ handler value
+goateeLineEditOnChange :: GoateeLineEdit -> (String -> IO ()) -> IO ()
+goateeLineEditOnChange (GoateeLineEdit lineEdit latch) handler =
+  connect lineEdit QLineEdit.textChanged $ \value ->
+  whenLatchOff latch $ handler value
 
 data GoateeSpinButton = GoateeSpinButton SpinButton Latch
 

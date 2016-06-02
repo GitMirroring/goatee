@@ -1,6 +1,6 @@
 -- This file is part of Goatee.
 --
--- Copyright 2014-2015 Bryan Gardiner
+-- Copyright 2014-2016 Bryan Gardiner
 --
 -- Goatee is free software: you can redistribute it and/or modify
 -- it under the terms of the GNU Affero General Public License as published by
@@ -74,13 +74,14 @@ import Graphics.UI.Gtk (
   widgetDestroy, widgetSetSensitive, widgetShowAll,
   windowSetDefaultSize, windowSetTitle,
   )
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 import System.Glib (glibToString)
 import Text.ParserCombinators.Parsec (eof, parse, spaces)
 
 data NodePropertiesPanel ui = NodePropertiesPanel
   { myUi :: ui
   , myState :: ViewState
-  , myWidget :: Widget
+  , myWidget :: QWidget.QWidget
   , myModel :: ListStore Property
   , myModelProperties :: IORef [Property]
     -- ^ A list of properties in the same order as the rows in 'myModel'.

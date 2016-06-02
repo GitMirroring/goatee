@@ -1,6 +1,6 @@
 -- This file is part of Goatee.
 --
--- Copyright 2014-2015 Bryan Gardiner
+-- Copyright 2014-2016 Bryan Gardiner
 --
 -- Goatee is free software: you can redistribute it and/or modify
 -- it under the terms of the GNU Affero General Public License as published by
@@ -48,35 +48,19 @@ import qualified Game.Goatee.Ui.Qt.NodePropertiesPanel as NodePropertiesPanel
 import Game.Goatee.Ui.Qt.NodePropertiesPanel (NodePropertiesPanel)
 import qualified Game.Goatee.Ui.Qt.PlayPanel as PlayPanel
 import Game.Goatee.Ui.Qt.PlayPanel (PlayPanel)
-import Graphics.UI.Gtk (
-  Action,
-  Menu,
-  Packing (PackGrow, PackNatural),
-  ToolbarStyle (ToolbarText),
-  Window,
-  actionCreateMenuItem, actionCreateToolItem, actionGroupGetAction,
-  boxPackStart,
-  containerAdd,
-  deleteEvent,
-  eventKeyName, eventModifier,
-  hPanedNew,
-  keyPressEvent,
-  menuBarNew, menuItemNewWithMnemonic, menuItemSetSubmenu, menuNew, menuShellAppend,
-  notebookAppendPage, notebookNew,
-  on,
-  panedPack1, panedPack2, panedSetPosition,
-  separatorMenuItemNew, separatorToolItemNew,
-  toAction,
-  toolbarNew, toolbarSetStyle,
-  vBoxNew,
-  widgetDestroy, widgetGrabFocus, widgetShowAll,
-  windowNew, windowSetDefaultSize, windowSetTitle,
-  )
-import System.Glib (glibToString)
+import qualified Graphics.UI.Qtah.Widgets.QCloseEvent as QCloseEvent
+import qualified Graphics.UI.Qtah.Widgets.QKeyEvent as QKeyEvent
+import qualified Graphics.UI.Qtah.Widgets.QMainWindow as QMainWindow
+import qualified Graphics.UI.Qtah.Widgets.QMenu as QMenu
+import qualified Graphics.UI.Qtah.Widgets.QMenuBar as QMenuBar
+import qualified Graphics.UI.Qtah.Widgets.QSplitter as QSplitter
+import qualified Graphics.UI.Qtah.Widgets.QTabWidget as QTabWidget
+import qualified Graphics.UI.Qtah.Widgets.QVBoxLayout as QVBoxLayout
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 
 data MainWindow ui = MainWindow
   { myUi :: ui
-  , myWindow :: Window
+  , myWindow :: QMainWindow.QMainWindow
   , myActions :: Actions ui
   , myInfoLine :: InfoLine ui
   , myGoban :: Goban ui
@@ -89,98 +73,70 @@ data MainWindow ui = MainWindow
 
 create :: UiCtrl go ui => ui -> IO (MainWindow ui)
 create ui = do
-  window <- windowNew
-  windowSetDefaultSize window 640 480
+  window <- QMainWindow.new
+  QWidget.resizeRaw window 640 480
 
   actions <- Actions.create ui
 
-  boardBox <- vBoxNew False 0
-  containerAdd window boardBox
+  box <- QVBoxLayout.new
+  QWidget.setLayout window box
 
-  menuBar <- menuBarNew
-  boxPackStart boardBox menuBar PackNatural 0
+  menuBar <- QMenuBar.new
+  QMainWindow.setMenuBar window menuBar
 
-  menuFile <- menuItemNewWithMnemonic "_File"
-  menuFileMenu <- menuNew
-  menuShellAppend menuBar menuFile
-  menuItemSetSubmenu menuFile menuFileMenu
-
-  menuFileNew <- menuItemNewWithMnemonic "_New file"
-  menuFileNewMenu <- menuNew
-  menuItemSetSubmenu menuFileNew menuFileNewMenu
-  addActionsToMenu menuFileNewMenu actions
+  menuFile <- QMenuBar.addNewMenu menuBar "&File"
+  menuFileNew <- QMenu.addNewMenu "&New file"
+  addActionsToMenu menuFileNew actions
     [ Actions.myFileNew9Action
     , Actions.myFileNew13Action
     , Actions.myFileNew19Action
     , Actions.myFileNewCustomAction
     ]
 
-  containerAdd menuFileMenu menuFileNew
-  addActionsToMenu menuFileMenu actions
+  addActionsToMenu menuFile actions
     [ Actions.myFileOpenAction
     , Actions.myFileSaveAction
     , Actions.myFileSaveAsAction
     ]
-  containerAdd menuFileMenu =<< separatorMenuItemNew
-  addActionsToMenu menuFileMenu actions
+  QMenu.addSeparator menuFile
+  addActionsToMenu menuFile actions
     [ Actions.myFileCloseAction
     , Actions.myFileQuitAction
     ]
 
-  menuEdit <- menuItemNewWithMnemonic "_Edit"
-  menuEditMenu <- menuNew
-  menuShellAppend menuBar menuEdit
-  menuItemSetSubmenu menuEdit menuEditMenu
-  addActionsToMenu menuEditMenu actions
+  menuEdit <- QMenuBar.addNewMenu menuBar "&Edit"
+  addActionsToMenu menuEdit actions
     [ Actions.myEditCutNodeAction
     , Actions.myEditCopyNodeAction
     , Actions.myEditPasteNodeAction
     ]
 
-  menuGame <- menuItemNewWithMnemonic "_Game"
-  menuGameMenu <- menuNew
-  menuShellAppend menuBar menuGame
-  menuItemSetSubmenu menuGame menuGameMenu
-  addActionsToMenu menuGameMenu actions
+  menuGame <- QMenuBar.addNewMenu menuBar "&Game"
+  addActionsToMenu menuGame actions
     [ Actions.myGamePassAction
     ]
 
-  menuGameVariations <- menuItemNewWithMnemonic "_Variations"
-  menuGameVariationsMenu <- menuNew
-  containerAdd menuGameMenu menuGameVariations
-  menuItemSetSubmenu menuGameVariations menuGameVariationsMenu
+  menuGameVariations <- QMenuBar.addNewMenu "&Variations"
 
-  containerAdd menuGameVariationsMenu =<<
-    actionCreateMenuItem (Actions.myGameVariationsChildAction actions)
-  containerAdd menuGameVariationsMenu =<<
-    actionCreateMenuItem (Actions.myGameVariationsCurrentAction actions)
-  containerAdd menuGameVariationsMenu =<< separatorMenuItemNew
-  containerAdd menuGameVariationsMenu =<<
-    actionCreateMenuItem (Actions.myGameVariationsBoardMarkupOnAction actions)
-  containerAdd menuGameVariationsMenu =<<
-    actionCreateMenuItem (Actions.myGameVariationsBoardMarkupOffAction actions)
+  QMenu.addAction menuGameVariations $ Actions.myGameVariationsChildAction actions
+  QMenu.addAction menuGameVariations $ Actions.myGameVariationsCurrentAction actions
+  QMenu.addSeparator
+  QMenu.addAction menuGameVariations $ Actions.myGameVariationsBoardMarkupOnAction actions
+  QMenu.addAction menuGameVariations $ Actions.myGameVariationsBoardMarkupOffAction actions
 
-  menuTool <- menuItemNewWithMnemonic "_Tool"
-  menuToolMenu <- menuNew
-  menuShellAppend menuBar menuTool
-  menuItemSetSubmenu menuTool menuToolMenu
+  menuTool <- QMenuBar.addNewMenu menuBar "&Tool"
 
-  toolbar <- toolbarNew
-  boxPackStart boardBox toolbar PackNatural 0
-  toolbarSetStyle toolbar ToolbarText
+  -- TODO Toolbar (or remove).
+  --toolbar <- toolbarNew
+  --boxPackStart boardBox toolbar PackNatural 0
+  --toolbarSetStyle toolbar ToolbarText
 
-  let addToolSeparator = do
-        menuSep <- separatorMenuItemNew
-        toolSep <- separatorToolItemNew
-        containerAdd menuToolMenu menuSep
-        containerAdd toolbar toolSep
+  let addToolSeparator = QMenu.addSeparator toolMenu
       addTool (AnyTool tool) = do
-        action <- fromMaybe (error $ "No action for tool with type: " ++ show (toolType tool)) <$>
-                  actionGroupGetAction (Actions.myToolActions actions) (show (toolType tool))
-        menuItem <- actionCreateMenuItem action
-        toolItem <- actionCreateToolItem action
-        containerAdd menuToolMenu menuItem
-        containerAdd toolbar toolItem
+        let action =
+              fromMaybe (error $ "No action for tool with type: " ++ show (toolType tool)) $
+              Map.lookup (toolType tool) (Actions.myToolActionMap actions)
+        QMenu.addAction menuTool action
     in join $ fmap (sequence_ . intersperse addToolSeparator . catMaybes) $
        forM toolOrdering $ \toolGroup -> do
          tools <- filter (\(AnyTool tool) -> toolIsImplemented tool) <$>
@@ -189,58 +145,43 @@ create ui = do
                   then Nothing
                   else Just $ mapM_ addTool tools
 
-  menuView <- menuItemNewWithMnemonic "_View"
-  menuViewMenu <- menuNew
-  menuShellAppend menuBar menuView
-  menuItemSetSubmenu menuView menuViewMenu
+  menuView <- QMenuBar.addNewMenu menuBar "&View"
+  QMenu.addAction menuView $ Actions.myViewHighlightCurrentMovesAction actions
 
-  containerAdd menuViewMenu =<<
-    actionCreateMenuItem (Actions.myViewHighlightCurrentMovesAction actions)
-
-  menuViewStones <- menuItemNewWithMnemonic "_Stones"
-  menuViewStonesMenu <- menuNew
-  containerAdd menuViewMenu menuViewStones
-  menuItemSetSubmenu menuViewStones menuViewStonesMenu
-
-  addActionsToMenu menuViewStonesMenu actions
-    [ toAction . Actions.myViewStonesRegularModeAction
-    , toAction . Actions.myViewStonesOneColorModeAction
-    , toAction . Actions.myViewStonesBlindModeAction
+  menuViewStones <- QMenu.addNewMenu menuView "&Stones"
+  addActionsToMenu menuViewStones actions
+    [ Actions.myViewStonesRegularModeAction
+    , Actions.myViewStonesOneColorModeAction
+    , Actions.myViewStonesBlindModeAction
     ]
 
-  menuHelp <- menuItemNewWithMnemonic "_Help"
-  menuHelpMenu <- menuNew
-  menuShellAppend menuBar menuHelp
-  menuItemSetSubmenu menuHelp menuHelpMenu
-  addActionsToMenu menuHelpMenu actions
+  menuHelp <- QMenuBar.addNewMenu menuBar "&Help"
+  addActionsToMenu menuHelp actions
     [ Actions.myHelpKeyBindingsAction
     , Actions.myHelpAboutAction
     ]
 
   infoLine <- InfoLine.create ui
-  boxPackStart boardBox (InfoLine.myWidget infoLine) PackNatural 0
+  QLayout.addWidget box $ InfoInfoLine.myWidget infoLine
 
-  hPaned <- hPanedNew
-  boxPackStart boardBox hPaned PackGrow 0
+  splitter <- QSplitter.new
+  QLayout.addWidget box splitter
 
-  --hPanedMin <- get hPaned panedMinPosition
-  --hPanedMax <- get hPaned panedMaxPosition
-  --putStrLn $ "Paned position in [" ++ show hPanedMin ++ ", " ++ show hPanedMax ++ "]."
-  -- TODO Don't hard-code the pane width.
-  panedSetPosition hPaned 400 -- (truncate (fromIntegral hPanedMax * 0.8))
+  -- TODO Set the splitter's initial position.
+  --panedSetPosition hPaned 400 -- (truncate (fromIntegral hPanedMax * 0.8))
 
   goban <- Goban.create ui
-  panedPack1 hPaned (Goban.myWidget goban) True True
+  QSplitter.addWidget splitter $ Goban.myWidget goban
 
-  controlsBook <- notebookNew
-  panedPack2 hPaned controlsBook False True
+  controlsTabs <- QTabWidget.new
+  QSplitter.addWidget splitter controlsTabs
 
   playPanel <- PlayPanel.create ui
   gamePropertiesPanel <- GamePropertiesPanel.create ui
   nodePropertiesPanel <- NodePropertiesPanel.create ui
-  notebookAppendPage controlsBook (PlayPanel.myWidget playPanel) "Play"
-  notebookAppendPage controlsBook (GamePropertiesPanel.myWidget gamePropertiesPanel) "Game"
-  notebookAppendPage controlsBook (NodePropertiesPanel.myWidget nodePropertiesPanel) "Properties"
+  QTabWidget.addTab controlsTabs (PlayPanel.myWidget playPanel) "Play"
+  QTabWidget.addTab controlsTabs (GamePropertiesPanel.myWidget gamePropertiesPanel) "Game"
+  QTabWidget.addTab controlsTabs (NodePropertiesPanel.myWidget nodePropertiesPanel) "Properties"
 
   dirtyChangedHandler <- newIORef Nothing
   filePathChangedHandler <- newIORef Nothing
@@ -259,22 +200,22 @@ create ui = do
 
   initialize me
 
-  on window keyPressEvent $ do
-    key <- glibToString <$> eventKeyName
-    mods <- eventModifier
-    let km = (key, mods)
-    case km of
-      -- Escape focuses the goban.
-      ("Escape", []) -> do
-        liftIO $ widgetGrabFocus $ Goban.myWidget goban
+  on window $ \keyEvent -> do
+    key <- QKeyEvent.key keyEvent
+    mods <- QKeyEvent.modifiers keyEvent
+    case undefined of
+      -- Escape key with no modifiers: focus the goban.
+      -- TODO Use a symbolic constant.
+      _ | key == 0x01000000 && mods == 0 -> do
+        QWidget.setFocus $ Goban.myWidget goban
         return True
       _ -> return False
 
-  on window deleteEvent $ liftIO $ do
+  on window $ \(_ :: QCloseEvent) -> do
     fileClose ui
     return True
 
-  widgetGrabFocus $ Goban.myWidget goban
+  QWidget.setFocus $ Goban.myWidget goban
 
   return me
 
@@ -301,18 +242,18 @@ destroy me = do
   F.mapM_ (unregisterDirtyChangedHandler ui) =<< readIORef (myDirtyChangedHandler me)
   F.mapM_ (unregisterFilePathChangedHandler ui) =<< readIORef (myFilePathChangedHandler me)
 
-  widgetDestroy $ myWindow me
+  -- TODO Is this correct?
+  QObject.deleteLater $ myWindow me
 
 -- | Makes a 'MainWindow' visible.
 display :: MainWindow ui -> IO ()
-display = widgetShowAll . myWindow
+display = QWidget.show . myWindow
 
 -- | Takes a object of generic type, extracts a bunch of actions from it, and
 -- adds those actions to a menu.
-addActionsToMenu :: Menu -> a -> [a -> Action] -> IO ()
+addActionsToMenu :: QMenu.QMenu -> a -> [a -> QAction.QAction] -> IO ()
 addActionsToMenu menu actions accessors =
-  forM_ accessors $ \accessor ->
-  containerAdd menu =<< actionCreateMenuItem (accessor actions)
+  forM_ accessors $ \accessor -> QMenu.addAction menu $ accessor actions
 
 updateWindowTitle :: UiCtrl go ui => MainWindow ui -> IO ()
 updateWindowTitle me = do
@@ -321,4 +262,4 @@ updateWindowTitle me = do
   dirty <- getDirty ui
   let title = fileName ++ " - Goatee"
       addDirty = if dirty then ('*':) else id
-  windowSetTitle (myWindow me) $ addDirty title
+  QWidget.setWindowTitle (myWindow me) $ addDirty title

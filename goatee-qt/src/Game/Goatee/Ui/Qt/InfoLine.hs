@@ -1,6 +1,6 @@
 -- This file is part of Goatee.
 --
--- Copyright 2014-2015 Bryan Gardiner
+-- Copyright 2014-2016 Bryan Gardiner
 --
 -- Goatee is free software: you can redistribute it and/or modify
 -- it under the terms of the GNU Affero General Public License as published by
@@ -35,12 +35,15 @@ import Game.Goatee.Lib.Monad
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
 import Graphics.UI.Gtk (Label, Widget, labelNew, labelSetMarkup, toWidget)
+import qualified Graphics.UI.Qtah.Widgets.QLabel as QLabel
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
+import qualified Graphics.UI.Qtah.Widgets.Types as Qt
 
 data InfoLine ui = InfoLine
   { myUi :: ui
   , myState :: ViewState
-  , myWidget :: Widget
-  , myLabel :: Label
+  , myWidget :: QWidget.QWidget
+  , myLabel :: QLabel.QLabel
   }
 
 instance UiCtrl go ui => UiView go ui (InfoLine ui) where
@@ -51,12 +54,13 @@ instance UiCtrl go ui => UiView go ui (InfoLine ui) where
 
 create :: UiCtrl go ui => ui -> IO (InfoLine ui)
 create ui = do
-  label <- labelNew (Nothing :: Maybe String)
+  label <- QLabel.new
+  QLabel.setTextFormat Qt.QtTextFormat_RichText
   state <- viewStateNew
 
   let me = InfoLine { myUi = ui
                     , myState = state
-                    , myWidget = toWidget label
+                    , myWidget = toQWidget label
                     , myLabel = label
                     }
 
@@ -78,7 +82,7 @@ destroy = viewDestroy
 
 update :: UiCtrl go ui => InfoLine ui -> IO ()
 update me =
-  labelSetMarkup (myLabel me) . generateMarkup =<< readCursor (myUi me)
+  QLabel.setText (myLabel me) . generateMarkup =<< readCursor (myUi me)
 
 generateMarkup :: Cursor -> String
 generateMarkup cursor =

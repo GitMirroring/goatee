@@ -1,6 +1,6 @@
 -- This file is part of Goatee.
 --
--- Copyright 2014-2015 Bryan Gardiner
+-- Copyright 2014-2016 Bryan Gardiner
 --
 -- Goatee is free software: you can redistribute it and/or modify
 -- it under the terms of the GNU Affero General Public License as published by
@@ -54,77 +54,60 @@ import Control.Applicative ((<$>))
 import Control.Monad (forM, unless, void, when)
 import qualified Data.Foldable as F
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import qualified Data.Map as Map
+import Data.Map (Map)
 import Data.Maybe (catMaybes, fromMaybe, isJust)
+import Foreign.Hoppy.Runtime (on, withScopedPtr)
 import Game.Goatee.Ui.Qt.Common
 import Game.Goatee.Ui.Qt.Utils
 import Game.Goatee.Lib.Board
 import Game.Goatee.Lib.Monad hiding (on)
 import Game.Goatee.Lib.Property
 import Game.Goatee.Lib.Types
-import Graphics.UI.Gtk (
-  Action,
-  ActionGroup,
-  AttrOp ((:=)),
-  Packing (PackGrow),
-  RadioAction,
-  RadioActionEntry (
-    RadioActionEntry,
-    radioActionAccelerator, radioActionLabel, radioActionName, radioActionStockId,
-    radioActionTooltip, radioActionValue
-    ),
-  ResponseId (ResponseCancel, ResponseOk),
-  SpinButtonUpdatePolicy (UpdateIfValid),
-  ToggleAction,
-  actionActivate, actionActivated, actionGroupAddAction, actionGroupAddRadioActions,
-  actionGroupGetAction, actionGroupListActions, actionGroupNew, actionNew, actionSensitive,
-  actionToggled,
-  boxPackStart,
-  castToRadioAction,
-  dialogAddButton, dialogGetUpper, dialogNew, dialogRun, dialogSetDefaultResponse,
-  get,
-  labelNewWithMnemonic, labelSetMnemonicWidget,
-  on,
-  radioActionChanged, radioActionCurrentValue, radioActionNew, radioActionSetGroup,
-  set,
-  spinButtonGetValueAsInt, spinButtonNewWithRange, spinButtonSetDigits,
-  spinButtonSetNumeric, spinButtonSetUpdatePolicy, spinButtonSetValue, spinButtonSetWrap,
-  stockCancel,
-  tableAttachDefaults, tableNew,
-  toggleActionActive, toggleActionNew,
-  widgetDestroy, widgetShowAll,
-  windowSetTitle,
-  )
+import qualified Graphics.UI.Qtah.Widgets.QAbstractSlider as QAbstractSlider
+import qualified Graphics.UI.Qtah.Widgets.QAction as QAction
+import qualified Graphics.UI.Qtah.Widgets.QActionGroup as QActionGroup
+import qualified Graphics.UI.Qtah.Widgets.QBoxLayout as QBoxLayout
+import qualified Graphics.UI.Qtah.Widgets.QDial as QDial
+import qualified Graphics.UI.Qtah.Widgets.QDialog as QDialog
+import qualified Graphics.UI.Qtah.Widgets.QDialogButtonBox as QDialogButtonBox
+import qualified Graphics.UI.Qtah.Widgets.QDoubleValidator as QDoubleValidator
+import qualified Graphics.UI.Qtah.Widgets.QGridLayout as QGridLayout
+import qualified Graphics.UI.Qtah.Widgets.QLayout as QLayout
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
+import qualified Graphics.UI.Qtah.Widgets.QVBoxLayout as QVBoxLayout
 import System.Glib (stringToGlib)
 
 data Actions ui = Actions
   { myUi :: ui
   , myState :: ViewState
-  , myFileNew9Action :: Action
-  , myFileNew13Action :: Action
-  , myFileNew19Action :: Action
-  , myFileNewCustomAction :: Action
-  , myFileOpenAction :: Action
-  , myFileSaveAction :: Action
-  , myFileSaveAsAction :: Action
-  , myFileCloseAction :: Action
-  , myFileQuitAction :: Action
-  , myEditCutNodeAction :: Action
-  , myEditCopyNodeAction :: Action
-  , myEditPasteNodeAction :: Action
-  , myGamePassAction :: Action
-  , myGameVariationsChildAction :: RadioAction
-  , myGameVariationsCurrentAction :: RadioAction
-  , myGameVariationsBoardMarkupOnAction :: RadioAction
-  , myGameVariationsBoardMarkupOffAction :: RadioAction
-  , myToolActions :: ActionGroup
-  , mySomeToolAction :: RadioAction
+  , myFileNew9Action :: QAction.QAction
+  , myFileNew13Action :: QAction.QAction
+  , myFileNew19Action :: QAction.QAction
+  , myFileNewCustomAction :: QAction.QAction
+  , myFileOpenAction :: QAction.QAction
+  , myFileSaveAction :: QAction.QAction
+  , myFileSaveAsAction :: QAction.QAction
+  , myFileCloseAction :: QAction.QAction
+  , myFileQuitAction :: QAction.QAction
+  , myEditCutNodeAction :: QAction.QAction
+  , myEditCopyNodeAction :: QAction.QAction
+  , myEditPasteNodeAction :: QAction.QAction
+  , myGamePassAction :: QAction.QAction
+  , myGameVariationsChildAction :: QAction.QAction
+  , myGameVariationsCurrentAction :: QAction.QAction
+  , myGameVariationsBoardMarkupOnAction :: QAction.QAction
+  , myGameVariationsBoardMarkupOffAction :: QAction.QAction
+  , myToolActions :: QActionGroup.QActionGroup
+  , myToolActionMap :: Map ToolType QAction.QAction
+  , mySomeToolAction :: QAction.QAction
     -- ^ An arbitrary action in the 'myToolActions' group.
-  , myViewHighlightCurrentMovesAction :: ToggleAction
-  , myViewStonesRegularModeAction :: RadioAction
-  , myViewStonesOneColorModeAction :: RadioAction
-  , myViewStonesBlindModeAction :: RadioAction
-  , myHelpKeyBindingsAction :: Action
-  , myHelpAboutAction :: Action
+  , myViewHighlightCurrentMovesAction :: QAction.QAction
+  , myViewStonesRegularModeAction :: QAction.QAction
+  , myViewStonesOneColorModeAction :: QAction.QAction
+  , myViewStonesBlindModeAction :: QAction.QAction
+  , myHelpKeyBindingsAction :: QAction.QAction
+  , myHelpAboutAction :: QAction.QAction
   , myModesChangedHandler :: IORef (Maybe Registration)
   }
 
@@ -139,89 +122,84 @@ create ui = do
   let toolTypes = enumFrom minBound
   modes <- readModes ui
 
+  owner <- getMainWindow ui
+
   -- File actions.
-  fileActions <- actionGroupNew "File"
+  fileNew9Action <- QAction.newWithText owner "New &9x9 board"
+  on fileNew9Action QAction.triggeredSignal $ const $ void $ openNewBoard (Just ui) (Just (9, 9))
 
-  fileNew9Action <- actionNew "FileNew9" "New _9x9 board" Nothing Nothing
-  actionGroupAddAction fileActions fileNew9Action
-  on fileNew9Action actionActivated $ void $ openNewBoard (Just ui) (Just (9, 9))
+  fileNew13Action <- QAction.newWithText owner "New 1&3x13 board"
+  on fileNew13Action QAction.triggeredSignal $ const $ void $ openNewBoard (Just ui) (Just (13, 13))
 
-  fileNew13Action <- actionNew "FileNew13" "New 1_3x13 board" Nothing Nothing
-  actionGroupAddAction fileActions fileNew13Action
-  on fileNew13Action actionActivated $ void $ openNewBoard (Just ui) (Just (13, 13))
+  fileNew19Action <- QAction.newWithText owner "New &19x19 board"
+  on fileNew19Action QAction.triggeredSignal $ const $ void $ openNewBoard (Just ui) (Just (19, 19))
 
-  fileNew19Action <- actionNew "FileNew19" "New _19x19 board" Nothing Nothing
-  actionGroupAddAction fileActions fileNew19Action
-  on fileNew19Action actionActivated $ void $ openNewBoard (Just ui) (Just (19, 19))
+  fileNewCustomAction <- QAction.newWithText owner "New &custom board..."
+  on fileNewCustomAction QAction.triggeredSignal $ withScopedPtr QDialog.new $ \dialog -> do
+    QWidget.setWindowTitle dialog "New custom board"
 
-  fileNewCustomAction <- actionNew "FileNewCustom" "New _custom board..." Nothing Nothing
-  actionGroupAddAction fileActions fileNewCustomAction
-  on fileNewCustomAction actionActivated $ do
-    dialog <- dialogNew
-    windowSetTitle dialog "New custom board"
-    upper <- dialogGetUpper dialog
-    table <- tableNew 4 2 False
-    boxPackStart upper table PackGrow 0
+    dialogBox <- QVBoxLayout.new
+    controlsBox <- QGridLayout.new
+    buttonsBox <- QDialogButtonBox.new
+    QWidget.setLayout dialog dialogBox
+    QLayout.addLayout dialogBox controlsBox
+    QBoxLayout.addSpacing 10
+    QLayout.addWidget dialogBox buttonsBox
 
     -- SGF only supports boards up to 'boardSizeMax', but Goatee works fine with
     -- larger boards.  The spinner wants an upper bound, so let's at least set
     -- something that isn't too outrageous along a single dimension.
-    let arbitraryUpperLimit = 1000 :: Int
-        makeSpinButton = do
-          spin <- spinButtonNewWithRange
-                  (fromIntegral boardSizeMin)
-                  (fromIntegral arbitraryUpperLimit)
-                  1
-          configureSpinButton spin
+    let arbitraryUpperLimit = 1000
+        makeSpinButton lower upper = do
+          spin <- QDial.new
+          QAbstractSlider.setMinimum spin lower
+          QAbstractSlider.setMaximum spin upper
           return spin
-        configureSpinButton spin = do
-          spinButtonSetUpdatePolicy spin UpdateIfValid
-          spinButtonSetNumeric spin True
-          spinButtonSetWrap spin False
+        makeBoardSizeSpinButton = makeSpinButton boardSizeMin arbitraryUpperLimit
 
-    widthLabel <- labelNewWithMnemonic "_Width"
-    widthSpin <- makeSpinButton
-    labelSetMnemonicWidget widthLabel widthSpin
-    tableAttachDefaults table widthLabel 0 1 0 1
-    tableAttachDefaults table widthSpin 1 2 0 1
+    widthLabel <- QLabel.newWithText "&Width"
+    widthSpin <- makeBoardSizeSpinButton
+    QLabel.setBuddy widthLabel widthSpin
+    QGridLayout.addWidget controlsBox widthLabel 0 0
+    QGridLayout.addWidget controlsBox widthSpin 0 1
 
-    heightLabel <- labelNewWithMnemonic "_Height"
-    heightSpin <- makeSpinButton
-    labelSetMnemonicWidget heightLabel heightSpin
-    tableAttachDefaults table heightLabel 0 1 1 2
-    tableAttachDefaults table heightSpin 1 2 1 2
+    heightLabel <- QLabel.newWithText "&Height"
+    heightSpin <- makeBoardSizeSpinButton
+    QLabel.setBuddy heightLabel heightSpin
+    QGridLayout.addWidget controlsBox heightLabel 1 0
+    QGridLayout.addWidget controlsBox heightSpin 1 1
 
-    handicapLabel <- labelNewWithMnemonic "H_andicap"
-    handicapSpin <- spinButtonNewWithRange 0 9 1
-    labelSetMnemonicWidget handicapLabel handicapSpin
-    configureSpinButton handicapSpin
-    tableAttachDefaults table handicapLabel 0 1 2 3
-    tableAttachDefaults table handicapSpin 1 2 2 3
+    handicapLabel <- QLabel.newWithText "H&andicap"
+    handicapSpin <- makeSpinButton 0 9
+    QLabel.setBuddy handicapLabel handicapSpin
+    QGridLayout.addWidget controlsBox handicapLabel 2 0
+    QGridLayout.addWidget controlsBox handicapSpin 2 1
 
-    komiLabel <- labelNewWithMnemonic "_Komi"
-    komiSpin <- spinButtonNewWithRange (-1000) 1000 0.5
-    labelSetMnemonicWidget komiLabel komiSpin
-    configureSpinButton komiSpin
-    spinButtonSetDigits komiSpin 1
-    spinButtonSetValue komiSpin 0
-    tableAttachDefaults table komiLabel 0 1 3 4
-    tableAttachDefaults table komiSpin 1 2 3 4
+    komiLabel <- QLabel.newWithText "&Komi"
+    komiEdit <- QLineEdit.new
+    komiValidator <- QDoubleValidator.newWithRange (-1000) 1000 1
+    QLabel.setBuddy komiLabel komiEdit
+    QLineEdit.setText komiEdit "0"
+    QLineEdit.setValidator komiEdit komiValidator
+    QGridLayout.addWidget controlsBox komiLabel 3 0
+    QGridLayout.addWidget controlsBox komiEdit 3 1
 
-    dialogAddButton dialog stockCancel ResponseCancel
-    dialogAddButton dialog "C_reate" ResponseOk
-    dialogSetDefaultResponse dialog ResponseOk
+    okButton <-
+      QDialogButtonBox.addStandardButton buttonBox QDialogButtonBox.StandardButton_Ok
+    cancelButton <-
+      QDialogButtonBox.addStandardButton buttonBox QDialogButtonBox.StandardButton_Cancel
+    QPushButton.setDefault okButton True
 
-    spinButtonSetValue widthSpin $ fromIntegral boardSizeDefault
-    spinButtonSetValue heightSpin $ fromIntegral boardSizeDefault
+    QAbstractSlider.setValue widthSpin $ fromIntegral boardSizeDefault
+    QAbstractSlider.setValue heightSpin $ fromIntegral boardSizeDefault
 
-    widgetShowAll dialog
-    response <- dialogRun dialog
-    width <- spinButtonGetValueAsInt widthSpin
-    height <- spinButtonGetValueAsInt heightSpin
-    handicap <- spinButtonGetValueAsInt handicapSpin
-    komi <- spinButtonGetValueAsBigfloat komiSpin
-    widgetDestroy dialog
-    when (response == ResponseOk) $ do
+    response <- QDialog.exec dialog
+    width <- QAbstractSlider.value widthSpin
+    height <- QAbstractSlider.value heightSpin
+    handicap <- QAbstractSlider.value handicapSpin
+    -- TODO Don't just 'read' here.
+    komi <- BF.fromDouble . read <$> QLineEdit.text komiEdit
+    when (response == QDialog.DialogCode_Accepted) $ do
       ui' <- openNewBoard (Just ui) (Just (width, height))
       when (komi /= 0) $ doUiGo ui' $ putProperty $ KM komi
       when (handicap > 0) $ do
@@ -238,146 +216,114 @@ create ui = do
             putProperty $ PL White
           setDirty ui' False
 
-  fileOpenAction <- actionNew "FileOpen" "_Open file..." Nothing Nothing
-  actionGroupAddAction fileActions fileOpenAction
-  on fileOpenAction actionActivated $ fileOpen ui
+  fileOpenAction <- QAction.newWithText owner "&Open file..."
+  on fileOpenAction QAction.triggeredSignal $ const $ fileOpen ui
 
-  fileSaveAction <- actionNew "FileSave" "_Save file" Nothing Nothing
-  actionGroupAddAction fileActions fileSaveAction
-  on fileSaveAction actionActivated $ void $ fileSave ui
+  fileSaveAction <- QAction.newWithText owner "&Save file"
+  on fileSaveAction QAction.triggeredSignal $ const $ void $ fileSave ui
 
-  fileSaveAsAction <- actionNew "FileSaveAs" "Sa_ve file as..." Nothing Nothing
-  actionGroupAddAction fileActions fileSaveAsAction
-  on fileSaveAsAction actionActivated $ void $ fileSaveAs ui
+  fileSaveAsAction <- QAction.newWithText owner "Sa&ve file as..."
+  on fileSaveAsAction QAction.triggeredSignal $ const $ void $ fileSaveAs ui
 
-  fileCloseAction <- actionNew "FileClose" "_Close" Nothing Nothing
-  actionGroupAddAction fileActions fileCloseAction
-  on fileCloseAction actionActivated $ void $ fileClose ui
+  fileCloseAction <- QAction.newWithText owner "&Close"
+  on fileCloseAction QAction.triggeredSignal $ const $ void $ fileClose ui
 
-  fileQuitAction <- actionNew "FileQuit" "_Quit" Nothing Nothing
-  actionGroupAddAction fileActions fileQuitAction
-  on fileQuitAction actionActivated $ void $ fileQuit ui
+  fileQuitAction <- QAction.newWithText owner "&Quit"
+  on fileQuitAction QAction.triggeredSignal $ const $ void $ fileQuit ui
 
   -- Edit actions.
-  editCutNodeAction <- actionNew "EditCutNode" "Cut current node" Nothing Nothing
-  on editCutNodeAction actionActivated $ editCutNode ui
+  editCutNodeAction <- QAction.newWithText owner "Cut current node"
+  on editCutNodeAction QAction.triggeredSignal $ const $ editCutNode ui
 
-  editCopyNodeAction <- actionNew "EditCopyNode" "Copy current node" Nothing Nothing
-  on editCopyNodeAction actionActivated $ editCopyNode ui
+  editCopyNodeAction <- QAction.newWithText owner "Copy current node"
+  on editCopyNodeAction QAction.triggeredSignal $ const $ editCopyNode ui
 
-  editPasteNodeAction <- actionNew "EditPasteNode" "Paste node as child" Nothing Nothing
-  on editPasteNodeAction actionActivated $ editPasteNode ui
+  editPasteNodeAction <- QAction.newWithText owner "Paste node as child"
+  on editPasteNodeAction QAction.triggeredSignal $ const $ editPasteNode ui
 
   -- Game actions.
-  gamePassAction <- actionNew "GamePass" "_Pass" Nothing Nothing
-  on gamePassAction actionActivated $ playAt ui Nothing
+  gamePassAction <- QAction.newWithText owner "&Pass"
+  on gamePassAction QAction.triggeredSignal $ const $ playAt ui Nothing
 
-  gameVariationsChildAction <- radioActionNew "gameVariationsChild"
-                               "_Child variations"
-                               (Just "Show children node as variations")
-                               Nothing
-                               (fromEnum ShowChildVariations)
-  gameVariationsCurrentAction <- radioActionNew "gameVariationsCurrent"
-                                 "C_urrent variations"
-                                 (Just "Show variations of the current node")
-                                 Nothing
-                                 (fromEnum ShowCurrentVariations)
-  radioActionSetGroup gameVariationsChildAction gameVariationsCurrentAction
+  gameVariationsWhichActionGroup <- QActionGroup.new owner
+  gameVariationsChildAction <-
+    QActionGroup.addNewAction gameVariationsWhichActionGroup "&Child variations"
+  -- TODO Use status tips instead?
+  QAction.setCheckable gameVariationsChildAction True
+  QAction.setToolTip gameVariationsChildAction "Show children node as variations"
+  gameVariationsCurrentAction <-
+    QActionGroup.addNewAction gameVariationsWhichActionGroup "C&urrent variations"
+  QAction.setCheckable gameVariationsCurrentAction True
+  QAction.setToolTip gameVariationsCurrentAction "Show variations of the current node"
 
-  gameVariationsBoardMarkupOnAction <- radioActionNew "gameVariationsBoardMarkupOn"
-                                       "_Show on board"
-                                       (Just "Show move variations on the board")
-                                       Nothing
-                                       (fromEnum True)
-  gameVariationsBoardMarkupOffAction <- radioActionNew "gameVariationsBoardMarkupOn"
-                                        "_Hide on board"
-                                        (Just "Hide move variations on the board")
-                                        Nothing
-                                        (fromEnum False)
-  radioActionSetGroup gameVariationsBoardMarkupOnAction gameVariationsBoardMarkupOffAction
+  gameVariationsToggleActionGroup <- QActionGroup.new owner
+  gameVariationsBoardMarkupOnAction <-
+    QActionGroup.addNewAction gameVariationsToggleActionGroup "&Show on board"
+  QAction.setCheckable gameVariationsBoardMarkupOnAction True
+  QAction.setToolTip gameVariationsBoardMarkupOnAction "Show move variations on the board"
+  gameVariationsBoardMarkupOffAction <-
+    QActionGroup.addNewAction gameVariationsToggleActionGroup "&Hide on board"
+  QAction.setCheckable gameVariationsBoardMarkupOffAction True
+  QAction.setToolTip gameVariationsBoardMarkupOffAction "Hide move variations on the board"
 
-  initialVariationMode <-
-    rootInfoVariationMode . gameInfoRootInfo . boardGameInfo . cursorBoard <$>
-    readCursor ui
-  set gameVariationsChildAction
-    [radioActionCurrentValue := fromEnum (variationModeSource initialVariationMode)]
-  set gameVariationsBoardMarkupOnAction
-    [radioActionCurrentValue := fromEnum (variationModeBoardMarkup initialVariationMode)]
+  on gameVariationsChildAction QAction.toggledSignal $ \checked -> when checked $
+    doUiGo ui $ modifyVariationMode $ \mode -> mode { variationModeSource = ShowChildVariations }
+  on gameVariationsCurrentAction QAction.toggledSignal $ \checked -> when checked $
+    doUiGo ui $ modifyVariationMode $ \mode -> mode { variationModeSource = ShowCurrentVariations }
 
-  -- This signal is emitted on every action in a radio group when the active
-  -- item is changed, so we only need to listen with one action.
-  on gameVariationsChildAction radioActionChanged $ \action -> do
-    value <- toEnum <$> get action radioActionCurrentValue
-    doUiGo ui $ modifyVariationMode $ \mode -> mode { variationModeSource = value }
-
-  on gameVariationsBoardMarkupOnAction radioActionChanged $ \action -> do
-    value <- toEnum <$> get action radioActionCurrentValue
-    doUiGo ui $ modifyVariationMode $ \mode -> mode { variationModeBoardMarkup = value }
+  on gameVariationsBoardMarkupOnAction QAction.toggledSignal $ \checked -> when checked $ do
+    doUiGo ui $ modifyVariationMode $ \mode -> mode { variationModeBoardMarkup = True }
+  on gameVariationsBoardMarkupOffAction QAction.toggledSignal $ \checked -> when checked $ do
+    doUiGo ui $ modifyVariationMode $ \mode -> mode { variationModeBoardMarkup = False }
 
   -- Tool actions.
-  toolActions <- actionGroupNew "Tools"
-  toolActionList <- fmap catMaybes $ forM toolTypes $ \toolType -> do
+  toolActions <- QActionGroup.new owner
+  toolActionMap <- fmap Map.fromList $ forM toolTypes $ \toolType -> do
     AnyTool tool <- findTool ui toolType
-    return $ Just RadioActionEntry
-      { radioActionName = stringToGlib $ show toolType
-      , radioActionLabel = stringToGlib $ toolLabel tool
-      , radioActionStockId = Nothing
-      , radioActionAccelerator = Nothing
-      , radioActionTooltip = Nothing
-      , radioActionValue = fromEnum toolType
-      }
-  actionGroupAddRadioActions toolActions toolActionList (fromEnum initialToolType)
-    (\radioAction -> setTool ui =<< fmap toEnum (get radioAction radioActionCurrentValue))
-  someToolAction <- actionGroupListActions toolActions >>= \actions -> case actions of
-    someAction:_ -> return $ castToRadioAction someAction
-    _ -> error "Actions.initialize: Couldn't grab a tool action!?"
+    toolAction <- QActionGroup.addNewAction $ toolLabel tool
+    QAction.setCheckable toolAction True
+    on toolAction QAction.toggledSignal $ \checked -> when checked $ setTool ui toolType
+    return (toolType, toolAction)
 
   -- View actions.
-  viewHighlightCurrentMovesAction <-
-    toggleActionNew "ViewHighlightCurrentMoves" "Highlight _current moves" Nothing Nothing
-  set viewHighlightCurrentMovesAction [toggleActionActive := uiHighlightCurrentMovesMode modes]
-  on viewHighlightCurrentMovesAction actionToggled $ do
-    active <- get viewHighlightCurrentMovesAction toggleActionActive
-    modifyModes ui $ \modes -> return modes { uiHighlightCurrentMovesMode = active }
+  viewHighlightCurrentMovesAction <- QAction.newWithText owner "Highlight &current moves"
+  QAction.setCheckable viewHighlightCurrentMovesAction True
+  on viewHighlightCurrentMovesAction QAction.toggledSignal $ \checked ->
+    modifyModes ui $ \modes -> return modes { uiHighlightCurrentMovesMode = checked }
 
-  viewStonesRegularModeAction <-
-    radioActionNew "ViewStonesRegularMode"
-    "_Regular"
-    (Just "Regular Go: Render stones on the board normally.")
-    Nothing
-    (fromEnum ViewStonesRegularMode)
-  viewStonesOneColorModeAction <-
-    radioActionNew "ViewStonesOneColorMode"
-    "_One-color"
-    (Just "One-color Go: Both players use the same color stones.")
-    Nothing
-    (fromEnum ViewStonesOneColorMode)
-  viewStonesBlindModeAction <-
-    radioActionNew "ViewStonesBlindMode"
-    "_Blind"
-    (Just "Blind Go: No stones are visible on the board.")
-    Nothing
-    (fromEnum ViewStonesBlindMode)
+  viewStonesActionGroup <- QActionGroup.new owner
+  viewStonesRegularModeAction <- QActionGroup.addNewAction viewStonesActionGroup "_Regular"
+  QAction.setCheckable viewStonesRegularModeAction True
+  QAction.setTooltip viewStonesRegularModeAction "Regular Go: Render stones on the board normally."
+  viewStonesOneColorModeAction <- QActionGroup.addNewAction viewStonesActionGroup "&One-color"
+  QAction.setCheckable viewStonesOneColorModeAction True
+  QAction.setTooltip viewStonesOneColorModeAction
+    "One-color Go: Both players use the same color stones."
+  viewStonesBlindModeAction <- QActionGroup.addNewAction viewStonesActionGroup "_Blind"
+  QAction.setCheckable viewStonesBlindModeAction True
+  QAction.setTooltip viewStonesBlindModeAction "Blind Go: No stones are visible on the board."
 
-  radioActionSetGroup viewStonesOneColorModeAction viewStonesRegularModeAction
-  radioActionSetGroup viewStonesBlindModeAction viewStonesRegularModeAction
-  initialViewStonesMode <- uiViewStonesMode <$> readModes ui
-  set viewStonesRegularModeAction [radioActionCurrentValue := fromEnum initialViewStonesMode]
-
-  on viewStonesRegularModeAction radioActionChanged $ \action -> do
-    value <- toEnum <$> get action radioActionCurrentValue
-    modifyModes ui $ \modes -> return modes { uiViewStonesMode = value }
+  on viewStonesRegularModeAction QAction.toggledSignal $ \checked ->
+    when checked $ modifyModes ui $ \modes ->
+    return modes { uiViewStonesMode = ViewStonesRegularMode }
+  on viewStonesOneColorModeAction QAction.toggledSignal $ \checked ->
+    when checked $ modifyModes ui $ \modes ->
+    return modes { uiViewStonesMode = ViewStonesOneColorMode }
+  on viewStonesBlindModeAction QAction.toggledSignal $ \checked ->
+    when checked $ modifyModes ui $ \modes ->
+    return modes { uiViewStonesMode = ViewStonesBlindMode }
 
   -- Help actions.
-  helpKeyBindingsAction <- actionNew "HelpKeyBindings" "_Key bindings" Nothing Nothing
-  on helpKeyBindingsAction actionActivated $ helpKeyBindings ui
+  helpKeyBindingsAction <- QAction.newWithText owner "&Key bindings"
+  on helpKeyBindingsAction QAction.triggeredSignal $ const $ helpKeyBindings ui
 
-  helpAboutAction <- actionNew "HelpAbout" "_About" Nothing Nothing
-  on helpAboutAction actionActivated $ helpAbout ui
+  helpAboutAction <- QAction.newWithText owner "&About"
+  on helpAboutAction QAction.triggeredSignal $ const $ helpAbout ui
 
-  actionActivate =<<
-    fmap (fromMaybe $ error $ "Could not find the initial tool " ++ show initialToolType ++ ".")
-         (actionGroupGetAction toolActions $ show initialToolType)
+  -- TODO Don't need this now?
+  --actionActivate =<<
+  --  fmap (fromMaybe $ error $ "Could not find the initial tool " ++ show initialToolType ++ ".")
+  --       (actionGroupGetAction toolActions $ show initialToolType)
 
   state <- viewStateNew
   modesChangedHandler <- newIORef Nothing
@@ -403,6 +349,7 @@ create ui = do
         , myGameVariationsBoardMarkupOnAction = gameVariationsBoardMarkupOnAction
         , myGameVariationsBoardMarkupOffAction = gameVariationsBoardMarkupOffAction
         , myToolActions = toolActions
+        , myToolActionMap = toolActionMap
         , mySomeToolAction = someToolAction
         , myViewHighlightCurrentMovesAction = viewHighlightCurrentMovesAction
         , myViewStonesRegularModeAction = viewStonesRegularModeAction
@@ -425,6 +372,7 @@ initialize me = do
     ]
   writeIORef (myModesChangedHandler me) =<<
     fmap Just (registerModesChangedHandler ui "Actions" $ \_ _ -> update me)
+  update me
 
 destroy :: UiCtrl go ui => Actions ui -> IO ()
 destroy me = do
@@ -435,9 +383,19 @@ destroy me = do
 update :: UiCtrl go ui => Actions ui -> IO ()
 update me = do
   cursor <- readCursor $ myUi me
+  modes <- readModes $ myUi me
 
   -- Update the sensitivity of the "Edit > Cut node" action.
-  set (myEditCutNodeAction me) [actionSensitive := isJust $ cursorParent cursor]
+  QAction.setEnabled (myEditCutNodeAction me) $ isJust $ cursorParent cursor
+
+  QAction.setChecked (myViewHighlightCurrentMovesAction me) $
+    uiHighlightCurrentMovesMode modes
+
+  let viewStonesAction = case uiViewStonesMode modes of
+        ViewStonesRegularMode -> myViewStonesRegularModeAction me
+        ViewStonesOneColorMode -> myViewStonesOneColorModeAction me
+        ViewStonesBlindMode -> myViewStonesBlindModeAction me
+  QAction.setChecked viewStonesAction True
 
   updateVariationModeActions me cursor
   updateToolActions me
@@ -449,20 +407,20 @@ updateVariationModeActions me cursor = do
             cursorBoard cursor
       newSource = fromEnum $ variationModeSource new
       newBoardMarkup = fromEnum $ variationModeBoardMarkup new
-      sourceAction = myGameVariationsChildAction me
-      boardMarkupAction = myGameVariationsBoardMarkupOnAction me
+      sourceAction = case newSource of
+        ShowChildVariations -> myGameVariationsChildAction me
+        ShowCurrentVariations -> myGameVariationsCurrentAction me
+      boardMarkupAction = case newBoardMarkup of
+        True -> myGameVariationsBoardMarkupOnAction me
+        False -> myGameVariationsBoardMarkupOffAction me
 
-  oldSource <- get sourceAction radioActionCurrentValue
-  when (newSource /= oldSource) $
-    set sourceAction [radioActionCurrentValue := newSource]
-
-  oldBoardMarkup <- get boardMarkupAction radioActionCurrentValue
-  when (newBoardMarkup /= oldBoardMarkup) $
-    set boardMarkupAction [radioActionCurrentValue := newBoardMarkup]
+  QAction.setChecked sourceAction True
+  QAction.setChecked boardMarkupAction True
 
 -- | Updates the active tool radio action.
 updateToolActions :: UiCtrl go ui => Actions ui -> IO ()
 updateToolActions me = do
   let ui = myUi me
-  tool <- uiToolType <$> readModes ui
-  set (mySomeToolAction me) [radioActionCurrentValue := fromEnum tool]
+  toolType <- uiToolType <$> readModes ui
+  case Map.lookup toolType $ myToolActionMap me of
+    Just toolAction -> QAction.setChecked toolAction True
