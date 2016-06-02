@@ -1,0 +1,96 @@
+name: goatee-qt
+version: 0.3.1
+synopsis: A monadic take on a 2,500-year-old board game - Qt UI.
+category: Game
+license: AGPL-3
+license-file: LICENSE
+copyright: Copyright 2014-2015 Bryan Gardiner
+author: Bryan Gardiner <bog@khumba.net>
+maintainer: Bryan Gardiner <bog@khumba.net>
+homepage: http://khumba.net/projects/goatee
+bug-reports: https://savannah.nongnu.org/projects/goatee/
+tested-with: GHC
+cabal-version: >=1.8
+build-type: Simple
+data-files: LICENSE
+description:
+    Goatee is a Go library and game editor, written in Haskell.  It provides a
+    GUI for recording, studying, and editing game records.  Underneath this is a
+    portable library for manipulating SGF files to build UIs and tools.  Goatee
+    aims to be full-featured by supporting all of the SGF spec and allowing for
+    full and easy customization of the game records you create.
+    .
+    This package is the Qt UI.
+
+source-repository head
+    type: git
+    location: git://git.savannah.gnu.org/goatee.git
+
+library
+    build-depends:
+        base >= 4 && < 5,
+        cairo >= 0.13 && < 0.14,
+        containers >= 0.4 && < 0.6,
+        directory >= 1.1 && < 1.3,
+        filepath >= 1.3 && < 1.5,
+        glib >= 0.13 && < 0.14,
+        goatee >= 0.3 && < 0.4,
+        mtl >= 2.1 && < 2.3,
+        parsec >= 3.1 && < 3.2,
+        qtah >= 0.1 && < 0.2
+    exposed-modules:
+        Game.Goatee.Ui.Qt
+        Game.Goatee.Ui.Qt.Common
+        Game.Goatee.Ui.Qt.Latch
+    extensions:
+        ExistentialQuantification
+        FlexibleContexts
+        FlexibleInstances
+        FunctionalDependencies
+        GeneralizedNewtypeDeriving
+        MultiParamTypeClasses
+        ScopedTypeVariables
+        ViewPatterns
+    ghc-options: -W -fwarn-incomplete-patterns
+    hs-source-dirs: src
+    other-modules:
+        Game.Goatee.Ui.Qt.Actions
+        Game.Goatee.Ui.Qt.GamePropertiesPanel
+        Game.Goatee.Ui.Qt.Goban
+        Game.Goatee.Ui.Qt.InfoLine
+        Game.Goatee.Ui.Qt.MainWindow
+        Game.Goatee.Ui.Qt.NodePropertiesPanel
+        Game.Goatee.Ui.Qt.PlayPanel
+        Game.Goatee.Ui.Qt.Tool
+        Game.Goatee.Ui.Qt.Tool.AssignStone
+        Game.Goatee.Ui.Qt.Tool.Line
+        Game.Goatee.Ui.Qt.Tool.Mark
+        Game.Goatee.Ui.Qt.Tool.Null
+        Game.Goatee.Ui.Qt.Tool.Play
+        Game.Goatee.Ui.Qt.Tool.Visibility
+        Game.Goatee.Ui.Qt.Utils
+        Game.Goatee.Ui.Qt.Widget
+        Paths_goatee_qt
+
+executable goatee-qt
+    build-depends:
+        base >= 4 && < 5,
+        goatee-qt,
+        qtah >= 0.1 && < 0.2
+    ghc-options: -W -fwarn-incomplete-patterns -fwarn-unused-do-bind
+    hs-source-dirs: src-exe
+    main-is: Main.hs
+
+test-suite test-goatee-qt
+    build-depends:
+        base >= 4 && < 5,
+        goatee-qt,
+        HUnit >= 1.2 && < 1.3
+    ghc-options: -W -fwarn-incomplete-patterns -fwarn-unused-do-bind
+    hs-source-dirs: tests
+    main-is: Test.hs
+    other-modules:
+        Game.Goatee.Ui.Qt.CommonTest
+        Game.Goatee.Ui.Qt.LatchTest
+        Test
+    type: exitcode-stdio-1.0
