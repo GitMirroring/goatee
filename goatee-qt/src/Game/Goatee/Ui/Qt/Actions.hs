@@ -56,7 +56,7 @@ import qualified Data.Foldable as F
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import qualified Data.Map as Map
 import Data.Map (Map)
-import Data.Maybe (catMaybes, fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust)
 import Foreign.Hoppy.Runtime (on, withScopedPtr)
 import Game.Goatee.Ui.Qt.Common
 import Game.Goatee.Ui.Qt.Utils
