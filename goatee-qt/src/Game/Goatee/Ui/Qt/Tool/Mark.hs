@@ -23,19 +23,12 @@ import Game.Goatee.Lib.Monad (getMark, modifyMark)
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
 import Game.Goatee.Ui.Qt.Latch
-import Graphics.UI.Gtk (
-  AttrOp ((:=)),
-  HBox,
-  RadioButton,
-  containerAdd,
-  get,
-  hBoxNew,
-  on,
-  radioButtonNewWithLabel, radioButtonNewWithLabelFromWidget,
-  set,
-  toggleButtonActive, toggled,
-  toWidget,
-  )
+import Graphics.UI.Qtah.Signal (connect_)
+import qualified Graphics.UI.Qtah.Widgets.QAbstractButton as QAbstractButton
+import qualified Graphics.UI.Qtah.Widgets.QBoxLayout as QBoxLayout
+import qualified Graphics.UI.Qtah.Widgets.QHBoxLayout as QHBoxLayout
+import qualified Graphics.UI.Qtah.Widgets.QRadioButton as QRadioButton
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 
 -- | A 'UiTool' that toggles 'Mark's in rectangles on the board.
 data MarkTool ui = MarkTool
@@ -48,12 +41,12 @@ data MarkTool ui = MarkTool
 
 -- | Widgets that are shared between 'MarkTool' instances for a common panel.
 data Widgets = Widgets
-  { myBox :: HBox
-  , myCircleButton :: RadioButton
-  , mySelectedButton :: RadioButton
-  , mySquareButton :: RadioButton
-  , myTriangleButton :: RadioButton
-  , myXButton :: RadioButton
+  { myWidget :: QWidget.QWidget
+  , myCircleButton :: QRadioButton.QRadioButton
+  , mySelectedButton :: QRadioButton.QRadioButton
+  , mySquareButton :: QRadioButton.QRadioButton
+  , myTriangleButton :: QRadioButton.QRadioButton
+  , myXButton :: QRadioButton.QRadioButton
   , myViewUpdateLatch :: Latch
     -- ^ This latch should be held on whenever updating the radio buttons above.
   }
@@ -70,11 +63,11 @@ instance UiCtrl go ui => UiView go ui (MarkTool ui) where
 instance UiCtrl go ui => UiTool go ui (MarkTool ui) where
   toolState = myToolState
 
-  toolPanelWidget = Just . toWidget . myBox . myWidgets
+  toolPanelWidget = Just . myWidget . myWidgets
 
   toolOnActivating me = do
     let latch = myViewUpdateLatch $ myWidgets me
-    withLatchOn latch $ set (myRadioButton me) [toggleButtonActive := True]
+    withLatchOn latch $ QAbstractButton.setChecked (myRadioButton me) True
 
   toolGobanClickComplete me (Just from) (Just to) = do
     let ui = myUi me
@@ -123,12 +116,14 @@ create ui mark existingTool toolState = do
 -- activate different tools.
 createWidgets :: UiCtrl go ui => ui -> IO Widgets
 createWidgets ui = do
-  box <- hBoxNew True 0
-  crButton <- radioButtonNewWithLabel "Cr"
-  slButton <- radioButtonNewWithLabelFromWidget crButton "Sl"
-  sqButton <- radioButtonNewWithLabelFromWidget crButton "Sq"
-  trButton <- radioButtonNewWithLabelFromWidget crButton "Tr"
-  xButton <- radioButtonNewWithLabelFromWidget crButton "X"
+  widget <- QWidget.new
+  box <- QHBoxLayout.new
+  QWidget.setLayout widget box
+  crButton <- QRadioButton.newWithText "Cr"
+  slButton <- QRadioButton.newWithText "Sl"
+  sqButton <- QRadioButton.newWithText "Sq"
+  trButton <- QRadioButton.newWithText "Tr"
+  xButton <- QRadioButton.newWithText "X"
   latch <- newLatch
   forM_ [ (crButton, ToolMarkCircle)
         , (slButton, ToolMarkSelected)
@@ -136,12 +131,11 @@ createWidgets ui = do
         , (trButton, ToolMarkTriangle)
         , (xButton, ToolMarkX)
         ] $ \(button, toolType) -> do
-    containerAdd box button
-    on button toggled $ do
-      active <- get button toggleButtonActive
-      when active $ whenLatchOff latch $ setTool ui toolType
+    QBoxLayout.addWidget box button
+    connect_ button QAbstractButton.toggledSignal $ \checked ->
+      when checked $ whenLatchOff latch $ setTool ui toolType
   return Widgets
-    { myBox = box
+    { myWidget = widget
     , myCircleButton = crButton
     , mySelectedButton = slButton
     , mySquareButton = sqButton
@@ -152,7 +146,7 @@ createWidgets ui = do
 
 -- | Picks the 'RadioButton' corresponding to a 'MarkTool' from the tool's
 -- 'Widgets'.
-myRadioButton :: MarkTool ui -> RadioButton
+myRadioButton :: MarkTool ui -> QRadioButton.QRadioButton
 myRadioButton me =
   (case myMark me of
     MarkCircle -> myCircleButton

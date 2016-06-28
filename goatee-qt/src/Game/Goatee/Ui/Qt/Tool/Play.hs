@@ -29,9 +29,10 @@ import Game.Goatee.Common
 import qualified Game.Goatee.Lib.Board as Board
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
-import Graphics.UI.Gtk (
-  Button, buttonActivated, buttonNewWithLabel, on, toWidget,
-  )
+import Graphics.UI.Qtah.Signal (connect_)
+import qualified Graphics.UI.Qtah.Widgets.QAbstractButton as QAbstractButton
+import qualified Graphics.UI.Qtah.Widgets.QPushButton as QPushButton
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 
 -- | A 'UiTool' for entering moves to record a game.  When this tool is active,
 -- clicking (not dragging) on a board point will make a move at the point if the
@@ -40,7 +41,7 @@ data PlayTool ui = PlayTool
   { myUi :: ui
   , myViewState :: ViewState
   , myToolState :: ToolState
-  , myPassButton :: Button
+  , myPassButton :: QPushButton.QPushButton
   , myIsValidMoveCache :: IORef (Maybe (Coord, Bool))
   }
 
@@ -56,7 +57,7 @@ instance UiCtrl go ui => UiView go ui (PlayTool ui) where
 instance UiCtrl go ui => UiTool go ui (PlayTool ui) where
   toolState = myToolState
 
-  toolPanelWidget = Just . toWidget . myPassButton
+  toolPanelWidget = Just . QWidget.cast . myPassButton
 
   toolGobanInvalidate = invalidateIsValidMoveCache
 
@@ -89,7 +90,7 @@ instance UiCtrl go ui => UiTool go ui (PlayTool ui) where
 create :: UiCtrl go ui => ui -> ToolState -> IO (PlayTool ui)
 create ui toolState = do
   viewState <- viewStateNew
-  passButton <- buttonNewWithLabel "Pass"
+  passButton <- QPushButton.newWithText "Pass"
   isValidMoveCache <- newIORef Nothing
 
   let me = PlayTool
@@ -101,7 +102,7 @@ create ui toolState = do
         }
 
   -- TODO Reuse Actions.myGamePassAction?
-  on passButton buttonActivated $ playAt ui Nothing
+  connect_ passButton QAbstractButton.clickedSignal $ \_ -> playAt ui Nothing
 
   return me
 

@@ -17,7 +17,7 @@
 
 {-# LANGUAGE CPP #-}
 
--- | The main module for the GTK+ UI, used by clients of the UI.  Also
+-- | The main module for the Qt UI, used by clients of the UI.  Also
 -- implements the UI controller.
 module Game.Goatee.Ui.Qt (
   StdUiCtrlImpl,
@@ -33,6 +33,7 @@ import Control.Concurrent.MVar (MVar, newMVar, takeMVar, readMVar, putMVar, modi
 import Control.Exception (IOException, catch, finally)
 import Control.Monad (forM_, join, liftM, unless, void, when)
 import Control.Monad.State (MonadState, State, runState, get, put, modify)
+import Data.Bits ((.|.))
 import Data.Char (isSpace)
 import qualified Data.Foldable as Foldable
 import Data.Foldable (foldl')
@@ -44,6 +45,7 @@ import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
 import qualified Data.Set as Set
 import Data.Set (Set)
 import Data.Unique (Unique, newUnique)
+import Foreign.Hoppy.Runtime (nullptr)
 import Game.Goatee.App
 import Game.Goatee.Common
 import Game.Goatee.Lib.Board
@@ -60,27 +62,14 @@ import Game.Goatee.Ui.Qt.Common
 import qualified Game.Goatee.Ui.Qt.MainWindow as MainWindow
 import Game.Goatee.Ui.Qt.MainWindow (MainWindow)
 import Game.Goatee.Ui.Qt.Tool
-import Graphics.UI.Gtk (
-  AttrOp ((:=)),
-  ButtonsType (ButtonsNone, ButtonsOk, ButtonsYesNo),
-  Clipboard,
-  DialogFlags (DialogDestroyWithParent, DialogModal),
-  FileChooserAction (FileChooserActionOpen, FileChooserActionSave),
-  MessageType (MessageError, MessageInfo, MessageQuestion),
-  ResponseId (ResponseCancel, ResponseNo, ResponseOk, ResponseYes),
-  aboutDialogAuthors, aboutDialogCopyright, aboutDialogLicense, aboutDialogNew,
-  aboutDialogProgramName, aboutDialogWebsite,
-  clipboardGet, clipboardRequestText, clipboardSetText,
-  dialogAddButton, dialogRun,
-  fileChooserAddFilter, fileChooserDialogNew, fileChooserGetFilename,
-  mainQuit,
-  messageDialogNew, messageDialogNewWithMarkup,
-  selectionClipboard,
-  stockCancel, stockOpen, stockSave, stockSaveAs,
-  widgetDestroy, widgetHide,
-  set,
-  )
-import qualified Paths_goatee_gtk as Paths
+import qualified Graphics.UI.Qtah.Core.QCoreApplication as QCoreApplication
+import qualified Graphics.UI.Qtah.Core.QString as QString
+import qualified Graphics.UI.Qtah.Gui.QClipboard as QClipboard
+import qualified Graphics.UI.Qtah.Widgets.QApplication as QApplication
+import qualified Graphics.UI.Qtah.Widgets.QFileDialog as QFileDialog
+import qualified Graphics.UI.Qtah.Widgets.QMessageBox as QMessageBox
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
+import qualified Paths_goatee_qt as Paths
 import System.Directory (doesFileExist)
 import System.Glib (glibToString)
 import System.IO (hPutStrLn, stderr)
@@ -106,14 +95,14 @@ appStateRegister appState ui =
   modifyMVar_ (appControllers appState) $ return . Map.insert (uiCtrlId ui) (AnyUiCtrl ui)
 
 -- | Unregisters a 'UiCtrlImpl' from an 'AppState'.  If the 'AppState' is left
--- with no controllers, then the GTK+ main loop is shut down and the application
+-- with no controllers, then the UI main loop is shut down and the application
 -- exits.
 appStateUnregister :: AppState -> UiCtrlImpl go -> IO ()
 appStateUnregister appState ui = do
   ctrls' <- modifyMVar (appControllers appState) $ \ctrls ->
     let ctrls' = Map.delete (uiCtrlId ui) ctrls
     in return (ctrls', ctrls')
-  when (Map.null ctrls') mainQuit
+  when (Map.null ctrls') $ QCoreApplication.getInstance >>= QCoreApplication.quit
 
 data DirtyChangedHandlerRecord = DirtyChangedHandlerRecord
   { dirtyChangedHandlerOwner :: String
@@ -224,14 +213,8 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
     if not valid
       then do
         putMVar (uiCursor ui) cursor
-        mainWindow <- getMainWindow ui
-        dialog <- messageDialogNew (Just mainWindow)
-                                   [DialogModal, DialogDestroyWithParent]
-                                   MessageError
-                                   ButtonsOk
-                                   "Illegal move."
-        dialogRun dialog
-        widgetDestroy dialog
+        window <- getMainWindow "UiCtrlImpl.playAt" ui
+        void $ QMessageBox.critical window "Error" "Illegal move."
       else case cursorChildPlayingAt move cursor of
         Just child -> do
           ok <- doUiGo' ui (Monad.goDown $ cursorChildIndex child) cursor
@@ -335,7 +318,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
   registeredModesChangedHandlers =
     liftM (map modesChangedHandlerOwner . Map.elems) . readIORef . uiModesChangedHandlers
 
-  getMainWindow = fmap MainWindow.myWindow . getMainWindow'
+  getMainWindow caller ui = fmap MainWindow.myWindow $ getMainWindow' caller ui
 
   openBoard maybeUi maybePath rootNode = do
     ctrlId <- fmap CtrlId newUnique
@@ -383,32 +366,20 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
     return ui
 
   fileOpen ui = do
-    dialog <- fileChooserDialogNew (Just "Open a file")
-                                   Nothing
-                                   FileChooserActionOpen
-                                   [(glibToString stockCancel, ResponseCancel),
-                                    (glibToString stockOpen, ResponseOk)]
-    mapM_ (fileChooserAddFilter dialog) =<< fileFiltersForSgf
-    response <- dialogRun dialog
-    widgetHide dialog
-    finally
-      (when (response == ResponseOk) $ do
-          maybePath <- fileChooserGetFilename dialog
-          when (isJust maybePath) $ do
-            let path = fromJust maybePath
-            loadResult <- openFile (Just ui) path
-            case loadResult of
-              Left parseError -> do
-                errorDialog <- messageDialogNew
-                               Nothing
-                               []
-                               MessageError
-                               ButtonsOk
-                               ("Error loading " ++ path ++ ".\n\n" ++ show parseError)
-                dialogRun errorDialog
-                widgetDestroy errorDialog
-              Right _ -> return ())
-      (widgetDestroy dialog)
+    path <- QFileDialog.getOpenFileNameWithOptions
+            (nullptr :: QWidget.QWidget)
+            "Open a file"
+            ""
+            fileFiltersForSgf
+            (nullptr :: QString.QString)
+            (0 :: Int)
+    unless (null path) $ do
+      loadResult <- openFile (Just ui) path
+      case loadResult of
+        Left parseError ->
+          void $ QMessageBox.critical (nullptr :: QWidget.QWidget) "Load game" $
+            "Error loading " ++ path ++ ".\n\n" ++ show parseError
+        Right _ -> return ()
 
   fileSave ui = do
     cursor <- readCursor ui
@@ -422,13 +393,8 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
         case runRender $
              renderCollection Collection { collectionTrees = [cursorNode $ cursorRoot cursor] } of
           Left message -> do
-            dialog <- messageDialogNew Nothing
-                      [DialogModal, DialogDestroyWithParent]
-                      MessageError
-                      ButtonsOk
-                      ("Error serializing game tree:\n\n" ++ message)
-            dialogRun dialog
-            widgetDestroy dialog
+            window <- getMainWindow "UiCtrlImpl.fileSave" ui
+            QMessageBox.critical window "Error" $ "Error serializing game tree:\n\n" ++ message
             return False
           Right sgf -> do
             writeFile path sgf
@@ -436,27 +402,18 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
             return True
 
   fileSaveAs ui = do
-    dialog <- fileChooserDialogNew (Just "Save file as")
-                                   Nothing
-                                   FileChooserActionSave
-                                   [(glibToString stockCancel, ResponseCancel),
-                                    (glibToString stockSave, ResponseOk)]
-    mapM_ (fileChooserAddFilter dialog) =<< fileFiltersForSgf
-    response <- dialogRun dialog
-    finally
-      (case response of
-          ResponseOk -> do
-            maybePath <- fileChooserGetFilename dialog
-            case maybePath of
-              Just path -> do
-                confirm <- confirmSaveIfAlreadyExists path
-                if confirm
-                  then do setFilePath ui $ Just path
-                          fileSave ui
-                  else return False
-              _ -> return False
-          _ -> return False)
-      (widgetDestroy dialog)
+    path <- QFileDialog.getSaveFileNameWithOptions
+            (nullptr :: QWidget.QWidget)
+            "Save file as"
+            ""
+            fileFiltersForSgf
+            (nullptr :: QString.QString)
+            (0 :: Int)
+    confirm <- confirmSaveIfAlreadyExists ui path
+    if confirm
+      then do setFilePath ui $ Just path
+              fileSave ui
+      else return False
 
   fileClose ui = do
     close <- confirmFileClose ui
@@ -464,7 +421,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
     return close
 
   fileCloseSilently ui = do
-    MainWindow.destroy =<< getMainWindow' ui
+    MainWindow.destroy =<< getMainWindow' "UiCtrlImpl.fileCloseSilently" ui
     fmap Map.elems (readIORef $ uiTools ui) >>= mapM_ (\(AnyTool tool) -> toolDestroy tool)
     writeIORef (uiTools ui) Map.empty
 
@@ -505,25 +462,19 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
   editCopyNode = void . editCopyNode'
 
   editPasteNode ui = do
-    clipboard <- getClipboard
-    clipboardRequestText clipboard $ \maybeText -> case maybeText of
-      Nothing -> return ()
-      Just text -> unless (null text || all isSpace text) $ do
-        rootInfo <- gameInfoRootInfo . boardGameInfo . cursorBoard <$> readCursor ui
-        case parseSubtree rootInfo text of
-          Left error -> do
-            let (textBeginning, textRest) = splitAt 500 text
-            mainWindow <- getMainWindow ui
-            dialog <- messageDialogNew (Just mainWindow)
-                      [DialogModal, DialogDestroyWithParent]
-                      MessageError
-                      ButtonsOk
-                      ("Unable to parse the clipboard as an SGF game tree.\n\nError: " ++
-                       error ++ "\n\nInput:\n" ++ textBeginning ++
-                       if not $ null textRest then "\n(truncated)" else "")
-            dialogRun dialog
-            widgetDestroy dialog
-          Right node -> doUiGo ui $ Monad.addChild node
+    clipboard <- QApplication.clipboard
+    text <- QClipboard.text clipboard
+    unless (null text || all isSpace text) $ do
+      rootInfo <- gameInfoRootInfo . boardGameInfo . cursorBoard <$> readCursor ui
+      case parseSubtree rootInfo text of
+        Left error -> do
+          let (textBeginning, textRest) = splitAt 500 text
+          window <- getMainWindow "UiCtrlImpl.editPasteNode" ui
+          void $ QMessageBox.critical window "Error" $
+            "Unable to parse the clipboard as an SGF game tree.\n\nError: " ++
+            error ++ "\n\nInput:\n" ++ textBeginning ++
+            if not $ null textRest then "\n(truncated)" else ""
+        Right node -> doUiGo ui $ Monad.addChild node
 
   helpKeyBindings ui = do
     let message =
@@ -540,26 +491,21 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
           , "<b>Page Up:</b> Go up the tree 10 steps."
           , "<b>Page Down:</b> Go down the tree 10 steps."
           ]
-    mainWindow <- getMainWindow ui
-    dialog <- messageDialogNewWithMarkup (Just mainWindow)
-              [DialogModal, DialogDestroyWithParent]
-              MessageInfo
-              ButtonsOk
-              message
-    dialogRun dialog
-    widgetDestroy dialog
+    window <- getMainWindow "UiCtrlImpl.helpKeyBindings" ui
+    void $ QMessageBox.information window "Key bindings" message
 
   helpAbout _ = do
-    about <- aboutDialogNew
-    license <- fmap (fromMaybe fallbackLicense) readLicense
-    set about [ aboutDialogProgramName := applicationName
-              , aboutDialogCopyright := applicationCopyright
-              , aboutDialogLicense := Just license
-              , aboutDialogWebsite := applicationWebsite
-              , aboutDialogAuthors := applicationAuthors
-              ]
-    dialogRun about
-    widgetDestroy about
+    -- TODO(qt) Reimplement the about dialog.
+    --about <- aboutDialogNew
+    --license <- fmap (fromMaybe fallbackLicense) readLicense
+    --set about [ aboutDialogProgramName := applicationName
+    --          , aboutDialogCopyright := applicationCopyright
+    --          , aboutDialogLicense := Just license
+    --          , aboutDialogWebsite := applicationWebsite
+    --          , aboutDialogAuthors := applicationAuthors
+    --          ]
+    --dialogRun about
+    --widgetDestroy about
     return ()
 
   getFilePath = readIORef . uiFilePath
@@ -678,28 +624,25 @@ fireModesChangedHandlers ui oldModes newModes = do
 
 -- | Retrieves the 'MainWindow' owned by the controller.  It is an error to call
 -- this before the main window has been set up.
-getMainWindow' :: UiCtrlImpl go -> IO (MainWindow (UiCtrlImpl go))
-getMainWindow' ui = join $
-                    fmap (maybe (fail "getMainWindow: No window available.") return) $
-                    readIORef $
-                    uiMainWindow ui
+getMainWindow' :: String -> UiCtrlImpl go -> IO (MainWindow (UiCtrlImpl go))
+getMainWindow' caller ui =
+  join $
+  fmap (maybe (fail $ concat ["getMainWindow: No window available; requested by ", caller, "."])
+              return) $
+  readIORef $
+  uiMainWindow ui
 
 -- | If the given file already exists, then the user is shown a dialog box
 -- asking whether the file should be overwritten.  Returns true if the user says
 -- yes, or if the file doesn't exist.
-confirmSaveIfAlreadyExists :: FilePath -> IO Bool
-confirmSaveIfAlreadyExists path = do
+confirmSaveIfAlreadyExists :: UiCtrl go ui => ui -> FilePath -> IO Bool
+confirmSaveIfAlreadyExists ui path = do
   exists <- doesFileExist path
   if exists
-    then do dialog <- messageDialogNew
-                      Nothing
-                      []
-                      MessageQuestion
-                      ButtonsYesNo
-                      (path ++ " already exists.  Overwrite?")
-            response <- dialogRun dialog
-            widgetDestroy dialog
-            return $ response == ResponseYes
+    then do window <- getMainWindow "confirmSaveIfAlreadyExists" ui
+            response <- QMessageBox.question window "Save game" $
+                        path ++ " already exists.  Overwrite?"
+            return $ response == QMessageBox.QMessageBoxStandardButton_Yes
     else return True
 
 -- | Should be called before destroying the main window.  Checks the dirty
@@ -712,21 +655,18 @@ confirmFileClose ui = do
   if dirty
     then do filePath <- getFilePath ui
             fileName <- getFileName ui
-            window <- getMainWindow ui
-            dialog <- messageDialogNew
-                      (Just window)
-                      [DialogModal, DialogDestroyWithParent]
-                      MessageQuestion
-                      ButtonsNone
-                      (fileName ++ " has unsaved changes.  Save before closing?")
-            dialogAddButton dialog "Close without saving" ResponseNo
-            dialogAddButton dialog stockCancel ResponseCancel
-            dialogAddButton dialog (maybe stockSaveAs (const stockSave) filePath) ResponseYes
-            result <- dialogRun dialog
-            widgetDestroy dialog
-            case result of
-              ResponseYes -> fileSave ui
-              ResponseNo -> return True
+            window <- getMainWindow "confirmFileClose" ui
+            response <- QMessageBox.questionWithButtons
+                        window
+                        "Close game"
+                        (fileName ++ " has unsaved changes.  Save before closing?")
+                        (QMessageBox.qMessageBoxStandardButtons_Yes .|.
+                         QMessageBox.qMessageBoxStandardButtons_No .|.
+                         QMessageBox.qMessageBoxStandardButtons_Cancel)
+                        QMessageBox.QMessageBoxStandardButton_Cancel
+            case response of
+              QMessageBox.QMessageBoxStandardButton_Yes -> fileSave ui
+              QMessageBox.QMessageBoxStandardButton_No -> return True
               _ -> return False
     else return True
 
@@ -735,26 +675,17 @@ confirmFileClose ui = do
 -- for the user to click through, then returns false.
 editCopyNode' :: MonadUiGo go => UiCtrlImpl go -> IO Bool
 editCopyNode' ui = do
-  clipboard <- getClipboard
+  clipboard <- QApplication.clipboard
   cursor <- readCursor ui
   case runRender $ renderGameTree $ cursorNode cursor of
     Right sgf -> do
-      clipboardSetText clipboard sgf
+      QClipboard.setText clipboard sgf
       return True
     Left error -> do
-      mainWindow <- getMainWindow ui
-      dialog <- messageDialogNew (Just mainWindow)
-                                 [DialogModal, DialogDestroyWithParent]
-                                 MessageError
-                                 ButtonsOk
-                                 ("Error rendering node for copy:\n\n" ++ error)
-      dialogRun dialog
-      widgetDestroy dialog
+      window <- getMainWindow "editCopyNode'" ui
+      QMessageBox.critical (nullptr :: QWidget.QWidget) "Error" $
+        "Error rendering node for copy:\n\n" ++ error
       return False
-
--- | Returns the clipboard we'll use for explicit cut/copy/paste actions.
-getClipboard :: IO Clipboard
-getClipboard = clipboardGet selectionClipboard
 
 -- | Attempts to read the project's license file.  If successful, the license is
 -- returend, otherwise a fallback message is returned instead.

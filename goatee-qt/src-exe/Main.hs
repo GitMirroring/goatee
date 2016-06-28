@@ -19,15 +19,18 @@ module Main (main) where
 
 import Control.Monad (void)
 import Game.Goatee.Ui.Qt
-import Graphics.UI.Gtk (initGUI, mainGUI)
+import qualified Graphics.UI.Qtah.Core.QCoreApplication as QCoreApplication
+import qualified Graphics.UI.Qtah.Widgets.QApplication as QApplication
+import System.Environment (getArgs)
 
 main :: IO ()
 main = do
-  args <- initGUI
+  app <- QApplication.new =<< getArgs
+  args <- QCoreApplication.arguments app
   if null args
     then void (startNewBoard Nothing :: IO StdUiCtrlImpl)
     else do result <- startFile $ head args :: IO (Either String StdUiCtrlImpl)
             case result of
               Left msg -> print msg
               _ -> return ()
-  mainGUI
+  QCoreApplication.exec app

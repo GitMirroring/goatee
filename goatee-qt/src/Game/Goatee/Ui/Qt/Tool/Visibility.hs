@@ -44,34 +44,7 @@ import Game.Goatee.Lib.Tree
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
 import Game.Goatee.Ui.Qt.Latch
-import Graphics.UI.Gtk (
-  AttrOp ((:=)),
-  Button,
-  ButtonsType (ButtonsOk),
-  ComboBox,
-  DialogFlags (DialogDestroyWithParent, DialogModal),
-  HBox,
-  ListStore,
-  MessageType (MessageInfo),
-  Packing (PackGrow, PackNatural),
-  boxPackStart,
-  buttonActivated, buttonNewWithLabel,
-  cellLayoutAddColumnAttribute, cellLayoutPackStart,
-  cellRendererTextNew, cellText,
-  changed,
-  comboBoxActive, comboBoxNewWithModel,
-  dialogRun,
-  get,
-  hBoxNew,
-  listStoreAppend, listStoreGetSize, listStoreNew, listStoreRemove,
-  makeColumnIdString,
-  messageDialogNewWithMarkup,
-  on,
-  set,
-  toWidget,
-  treeModelSetColumn,
-  widgetDestroy, widgetSetSensitive, widgetTooltipText,
-  )
+import qualified Graphics.UI.Qtah.Widgets.QMessageBox as QMessageBox
 
 -- | A 'UiTool' that toggles visibility properties in rectangles on the board.
 data VisibilityTool ui = VisibilityTool
@@ -82,10 +55,12 @@ data VisibilityTool ui = VisibilityTool
   , myBoardHasPointsPredicate :: BoardState -> Bool
 
     -- Widgets:
+  {- TODO(Qt)
   , myBox :: HBox
   , myCombo :: ComboBox
   , myModel :: ListStore Mode
   , myCopyButton :: Button
+  -}
   , myViewUpdateLatch :: Latch
     -- ^ This latch should be held on whenever updating the radio buttons above.
   }
@@ -122,7 +97,7 @@ instance UiCtrl go ui => UiView go ui (VisibilityTool ui) where
 instance UiCtrl go ui => UiTool go ui (VisibilityTool ui) where
   toolState = myToolState
 
-  toolPanelWidget = Just . toWidget . myBox
+  toolPanelWidget = const Nothing  -- TODO(Qt) Just . toWidget . myBox
 
   toolGobanClickComplete me (Just from) (Just to) = do
     modifier <- getModifierForRegion me from to
@@ -151,9 +126,10 @@ create :: UiCtrl go ui
 create ui descriptor boardHasPointsPrediate nounPlural toolState = do
   viewState <- viewStateNew
 
-  box <- hBoxNew False 0
+  -- TODO(Qt) box <- hBoxNew False 0
   latch <- newLatch
 
+  {- TODO(Qt)
   -- Create a dropdown that will allow selecting between the different modes.
   -- Assigned mode may not be selected directly; it is activated by drawing on
   -- the board or clicking Copy, and will be added to the ListStore when (and
@@ -172,6 +148,7 @@ create ui descriptor boardHasPointsPrediate nounPlural toolState = do
 
   helpButton <- buttonNewWithLabel "?"
   boxPackStart box helpButton PackNatural 0
+  -}
 
   let me = VisibilityTool
         { myUi = ui
@@ -180,13 +157,16 @@ create ui descriptor boardHasPointsPrediate nounPlural toolState = do
         , myDescriptor = descriptor
         , myBoardHasPointsPredicate = boardHasPointsPrediate
 
+        {- TODO(Qt)
         , myBox = box
         , myCombo = combo
         , myModel = model
         , myCopyButton = copyButton
+        -}
         , myViewUpdateLatch = latch
         }
 
+  {- TODO(Qt)
   on combo changed $ whenLatchOff latch $ do
     mode <- toEnum <$> get combo comboBoxActive
     let descriptor = myDescriptor me
@@ -205,6 +185,7 @@ create ui descriptor boardHasPointsPrediate nounPlural toolState = do
     forM_ (findAncestorProperty =<< cursorParent cursor) $ doUiGo ui . putProperty
 
   on helpButton buttonActivated $ showHelp ui nounPlural
+  -}
 
   register me
     [ AnyEvent navigationEvent
@@ -231,18 +212,18 @@ showHelp ui nounPlural = do
           ".  If there is an ancestor node with " ++ show ModeAssigned ++ " then you can click " ++
           "<b>Copy</b> to copy those values to the current node."
         ]
-  window <- getMainWindow ui
-  dialog <- messageDialogNewWithMarkup
-            (Just window)
-            [DialogModal, DialogDestroyWithParent]
-            MessageInfo
-            ButtonsOk
-            message
-  dialogRun dialog
-  widgetDestroy dialog
+  window <- getMainWindow "Visibility.showHelp" ui
+  -- TODO(Qt) Does the HTML work?  In Qt4 and Qt5?
+  QMessageBox.information
+    window
+    "Visibility tool"
+    message
+  return ()
 
 update :: UiCtrl go ui => VisibilityTool ui -> IO ()
 update me = do
+  return ()
+  {- TODO(Qt)
   let ui = myUi me
   cursor <- readCursor ui
 
@@ -258,7 +239,9 @@ update me = do
   let hasParentWithPoints =
         maybe False (myBoardHasPointsPredicate me . cursorBoard) $ cursorParent cursor
   setCopyButtonEnabled me hasParentWithPoints
+  -}
 
+{- TODO(Qt)
 -- | Sets the combo box to display the given 'Mode'.
 setCombo :: UiCtrl go ui => VisibilityTool ui -> Mode -> IO ()
 setCombo me mode = do
@@ -281,6 +264,7 @@ setCopyButtonEnabled me enabled = do
               if enabled
               then Nothing
               else Just "The parent has no assigned points to copy."]
+-}
 
 -- | @getModifierForRegion me from to@ can be called when a drag has happened
 -- over the rectangle with corners @from@ and @to@ to get a function suitable

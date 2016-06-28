@@ -53,7 +53,7 @@ module Game.Goatee.Ui.Qt.Common (
   toolOrdering,
   toolToColor,
   -- * Miscellaneous
-  --TODO fileFiltersForSgf,
+  fileFiltersForSgf,
   coordRange,
   toggle,
   ) where
@@ -65,12 +65,14 @@ import Data.IORef (IORef, modifyIORef, newIORef, readIORef, writeIORef)
 import qualified Data.Set as Set
 import Data.Set (Set)
 import Data.Unique (Unique, newUnique)
+import Foreign.Hoppy.Runtime (nullptr)
 import Game.Goatee.Lib.Board
 import Game.Goatee.Lib.Monad
 import Game.Goatee.Lib.Parser
 import Game.Goatee.Lib.Tree
 import Game.Goatee.Lib.Types
 import qualified Graphics.UI.Qtah.Widgets.QMessageBox as QMessageBox
+import qualified Graphics.UI.Qtah.Widgets.QMainWindow as QMainWindow
 import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 import System.FilePath (takeFileName)
 
@@ -189,8 +191,10 @@ class MonadUiGo go => UiCtrl go ui | ui -> go where
   -- | Returns the owners of the currently registered 'ModesChangedHandler's.
   registeredModesChangedHandlers :: ui -> IO [String]
 
-  -- | Returns the 'Window' for the game's 'MainWindow'.
-  getMainWindow :: ui -> IO Window
+  -- | Returns the top-level window for the game's main window.  The string is
+  -- an identifier for the caller, used in the error message when there is no
+  -- main window available yet.
+  getMainWindow :: String -> ui -> IO QMainWindow.QMainWindow
 
   openBoard :: Maybe ui -> Maybe FilePath -> Node -> IO ui
 
@@ -215,7 +219,7 @@ class MonadUiGo go => UiCtrl go ui | ui -> go where
       Right collection -> case collectionTrees collection of
         [root] -> Right <$> openBoard ui (Just file) root
         root0:_:_ -> do
-          parent <- maybe (return QWidget.null) getMainWindow ui
+          parent <- maybe (return nullptr) (getMainWindow "openFile") ui
           QMessageBox.warning
             parent
             "Game load warning"
@@ -495,7 +499,7 @@ class UiView go ui tool => UiTool go ui tool where
 
   -- | A tool can provide a widget (or container of widgets) to display in the
   -- side panel by returning it from this function.
-  toolPanelWidget :: tool -> Maybe Widget
+  toolPanelWidget :: tool -> Maybe QWidget.QWidget
   toolPanelWidget _ = Nothing
 
   -- | A handler that is called when the tool is being destroyed as part of UI
@@ -688,19 +692,10 @@ toolToColor ToolAssignBlack = Black
 toolToColor ToolAssignWhite = White
 toolToColor other = error $ "toolToColor is invalid for " ++ show other ++ "."
 
-{-TODO
--- | Creates a list of 'FileFilter's that should be used in 'FileChooser's that
+-- | Creates a list of file filters that should be used in 'QFileDialog's that
 -- are working with SGF files.
-fileFiltersForSgf :: IO [FileFilter]
-fileFiltersForSgf = do
-  sgf <- fileFilterNew
-  fileFilterSetName sgf "SGF files (*.sgf)"
-  fileFilterAddPattern sgf "*.sgf"
-  all <- fileFilterNew
-  fileFilterSetName all "All files (*)"
-  fileFilterAddPattern all "*"
-  return [sgf, all]
--}
+fileFiltersForSgf :: String
+fileFiltersForSgf = "SGF files (*.sgf);;All files (*)"
 
 -- | The name to display in the UI for a game that has not yet been saved to
 -- disk.

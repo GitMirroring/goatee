@@ -19,14 +19,16 @@
 
 -- | Provides wrappers around regular GTK+ widgets, adding support for assigning
 -- to widget values without firing signal handlers.
+--
+-- TODO Hopefully I can remove this with the port to Qt?
 module Game.Goatee.Ui.Qt.Widget (
   -- * LineEdit
   GoateeLineEdit, goateeLineEditWidget, goateeLineEditNew,
   goateeLineEditGetText, goateeLineEditSetText,
   goateeLineEditOnChange,
   -- * Spin button
-  GoateeSpinButton, goateeSpinButtonNewWithRange, goateeSpinButtonWidget, goateeSpinButtonGetValue,
-  goateeSpinButtonSetValue, goateeSpinButtonOnSpinned,
+  GoateeSpinBox, goateeSpinBoxNewWithRange, goateeSpinBoxWidget, goateeSpinBoxGetValue,
+  goateeSpinBoxSetValue, goateeSpinBoxOnSpinned,
   ) where
 
 #if !MIN_VERSION_base(4,8,0)
@@ -35,24 +37,18 @@ import Control.Applicative ((<$>), (<*>))
 import Control.Monad (void)
 import qualified Game.Goatee.Common.Bigfloat as BF
 import Game.Goatee.Ui.Qt.Latch
+import Graphics.UI.Qtah.Signal (connect_)
+import qualified Graphics.UI.Qtah.Widgets.QAbstractSpinBox as QAbstractSpinBox
+import qualified Graphics.UI.Qtah.Widgets.QDoubleSpinBox as QDoubleSpinBox
+import qualified Graphics.UI.Qtah.Widgets.QLineEdit as QLineEdit
 import Game.Goatee.Ui.Qt.Utils
-import Graphics.UI.Gtk (
-  AttrOp ((:=)),
-  Entry,
-  SpinButton,
-  entryNew, entryText,
-  get,
-  onValueSpinned,
-  set,
-  spinButtonNewWithRange, spinButtonSetValue,
-  )
 
 data GoateeLineEdit = GoateeLineEdit QLineEdit.QLineEdit Latch
 
 goateeLineEditNew :: IO GoateeLineEdit
 goateeLineEditNew = GoateeLineEdit <$> QLineEdit.new <*> newLatch
 
-goateeLineEditWidget :: GoateeLineEdit -> QLineEdit
+goateeLineEditWidget :: GoateeLineEdit -> QLineEdit.QLineEdit
 goateeLineEditWidget (GoateeLineEdit lineEdit _) = lineEdit
 
 goateeLineEditGetText :: GoateeLineEdit -> IO String
@@ -66,29 +62,34 @@ goateeLineEditSetText (GoateeLineEdit lineEdit latch) value =
 
 goateeLineEditOnChange :: GoateeLineEdit -> (String -> IO ()) -> IO ()
 goateeLineEditOnChange (GoateeLineEdit lineEdit latch) handler =
-  connect lineEdit QLineEdit.textChanged $ \value ->
+  connect_ lineEdit QLineEdit.textChangedSignal $ \value ->
   whenLatchOff latch $ handler value
 
-data GoateeSpinButton = GoateeSpinButton SpinButton Latch
+data GoateeSpinBox = GoateeSpinBox QDoubleSpinBox.QDoubleSpinBox Latch
 
-goateeSpinButtonNewWithRange :: Double -> Double -> Double -> IO GoateeSpinButton
-goateeSpinButtonNewWithRange min max step =
-  GoateeSpinButton <$> spinButtonNewWithRange min max step <*> newLatch
+goateeSpinBoxNewWithRange :: Int -> Double -> Double -> Double -> IO GoateeSpinBox
+goateeSpinBoxNewWithRange decimals min max step = do
+  spinBox <- QDoubleSpinBox.new
+  QDoubleSpinBox.setDecimals spinBox decimals
+  QDoubleSpinBox.setRange spinBox min max
+  QDoubleSpinBox.setSingleStep spinBox step
+  latch <- newLatch
+  return $ GoateeSpinBox spinBox latch
 
-goateeSpinButtonWidget :: GoateeSpinButton -> SpinButton
-goateeSpinButtonWidget (GoateeSpinButton spinButton _) = spinButton
+goateeSpinBoxWidget :: GoateeSpinBox -> QDoubleSpinBox.QDoubleSpinBox
+goateeSpinBoxWidget (GoateeSpinBox spinBox _) = spinBox
 
-goateeSpinButtonGetValue :: GoateeSpinButton -> IO BF.Bigfloat
-goateeSpinButtonGetValue (GoateeSpinButton spinButton _) =
-  spinButtonGetValueAsBigfloat spinButton
+goateeSpinBoxGetValue :: GoateeSpinBox -> IO BF.Bigfloat
+goateeSpinBoxGetValue (GoateeSpinBox spinBox _) =
+  spinBoxGetValueAsBigfloat spinBox
 
 -- | Sets a spin button's value without firing handlers registered through
--- 'goateeSpinButtonOnSpinned'.
-goateeSpinButtonSetValue :: GoateeSpinButton -> BF.Bigfloat -> IO ()
-goateeSpinButtonSetValue (GoateeSpinButton spinButton latch) value =
-  withLatchOn latch $ spinButtonSetValue spinButton $ BF.toDouble value
+-- 'goateeSpinBoxOnSpinned'.
+goateeSpinBoxSetValue :: GoateeSpinBox -> BF.Bigfloat -> IO ()
+goateeSpinBoxSetValue (GoateeSpinBox spinBox latch) value =
+  withLatchOn latch $ QDoubleSpinBox.setValue spinBox $ BF.toDouble value
 
-goateeSpinButtonOnSpinned :: GoateeSpinButton -> (BF.Bigfloat -> IO ()) -> IO ()
-goateeSpinButtonOnSpinned (GoateeSpinButton spinButton latch) handler =
-  void $ onValueSpinned spinButton $ whenLatchOff latch $
-  spinButtonGetValueAsBigfloat spinButton >>= handler
+goateeSpinBoxOnSpinned :: GoateeSpinBox -> (BF.Bigfloat -> IO ()) -> IO ()
+goateeSpinBoxOnSpinned (GoateeSpinBox spinBox latch) handler =
+  connect_ spinBox QAbstractSpinBox.editingFinishedSignal $
+  whenLatchOff latch $ spinBoxGetValueAsBigfloat spinBox >>= handler

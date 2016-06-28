@@ -34,10 +34,9 @@ import Game.Goatee.Lib.Board
 import Game.Goatee.Lib.Monad
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
-import Graphics.UI.Gtk (Label, Widget, labelNew, labelSetMarkup, toWidget)
+import qualified Graphics.UI.Qtah.Core.Types as Qt
 import qualified Graphics.UI.Qtah.Widgets.QLabel as QLabel
 import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
-import qualified Graphics.UI.Qtah.Widgets.Types as Qt
 
 data InfoLine ui = InfoLine
   { myUi :: ui
@@ -55,12 +54,12 @@ instance UiCtrl go ui => UiView go ui (InfoLine ui) where
 create :: UiCtrl go ui => ui -> IO (InfoLine ui)
 create ui = do
   label <- QLabel.new
-  QLabel.setTextFormat Qt.QtTextFormat_RichText
+  QLabel.setTextFormat label Qt.QtTextFormat_RichText
   state <- viewStateNew
 
   let me = InfoLine { myUi = ui
                     , myState = state
-                    , myWidget = toQWidget label
+                    , myWidget = QWidget.cast label
                     , myLabel = label
                     }
 

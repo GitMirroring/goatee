@@ -17,7 +17,7 @@
 
 {-# LANGUAGE CPP #-}
 
--- | GTK+ 'Action' definitions.
+-- | Qt 'Action' definitions.
 module Game.Goatee.Ui.Qt.Actions (
   Actions,
   create,
@@ -40,6 +40,7 @@ module Game.Goatee.Ui.Qt.Actions (
   myGameVariationsBoardMarkupOnAction,
   myGameVariationsBoardMarkupOffAction,
   myToolActions,
+  myToolActionMap,
   myViewHighlightCurrentMovesAction,
   myViewStonesRegularModeAction,
   myViewStonesOneColorModeAction,
@@ -57,25 +58,28 @@ import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import qualified Data.Map as Map
 import Data.Map (Map)
 import Data.Maybe (fromMaybe, isJust)
-import Foreign.Hoppy.Runtime (on, withScopedPtr)
+import Foreign.Hoppy.Runtime (withScopedPtr)
 import Game.Goatee.Ui.Qt.Common
-import Game.Goatee.Ui.Qt.Utils
+import qualified Game.Goatee.Common.Bigfloat as BF
 import Game.Goatee.Lib.Board
-import Game.Goatee.Lib.Monad hiding (on)
+import Game.Goatee.Lib.Monad
 import Game.Goatee.Lib.Property
 import Game.Goatee.Lib.Types
+import qualified Graphics.UI.Qtah.Gui.QDoubleValidator as QDoubleValidator
+import Graphics.UI.Qtah.Signal (connect_)
 import qualified Graphics.UI.Qtah.Widgets.QAbstractSlider as QAbstractSlider
 import qualified Graphics.UI.Qtah.Widgets.QAction as QAction
 import qualified Graphics.UI.Qtah.Widgets.QActionGroup as QActionGroup
 import qualified Graphics.UI.Qtah.Widgets.QBoxLayout as QBoxLayout
-import qualified Graphics.UI.Qtah.Widgets.QDial as QDial
 import qualified Graphics.UI.Qtah.Widgets.QDialog as QDialog
 import qualified Graphics.UI.Qtah.Widgets.QDialogButtonBox as QDialogButtonBox
-import qualified Graphics.UI.Qtah.Widgets.QDoubleValidator as QDoubleValidator
 import qualified Graphics.UI.Qtah.Widgets.QGridLayout as QGridLayout
-import qualified Graphics.UI.Qtah.Widgets.QLayout as QLayout
-import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
+import qualified Graphics.UI.Qtah.Widgets.QLabel as QLabel
+import qualified Graphics.UI.Qtah.Widgets.QLineEdit as QLineEdit
+import qualified Graphics.UI.Qtah.Widgets.QPushButton as QPushButton
+import qualified Graphics.UI.Qtah.Widgets.QSpinBox as QSpinBox
 import qualified Graphics.UI.Qtah.Widgets.QVBoxLayout as QVBoxLayout
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 import System.Glib (stringToGlib)
 
 data Actions ui = Actions
@@ -100,8 +104,6 @@ data Actions ui = Actions
   , myGameVariationsBoardMarkupOffAction :: QAction.QAction
   , myToolActions :: QActionGroup.QActionGroup
   , myToolActionMap :: Map ToolType QAction.QAction
-  , mySomeToolAction :: QAction.QAction
-    -- ^ An arbitrary action in the 'myToolActions' group.
   , myViewHighlightCurrentMovesAction :: QAction.QAction
   , myViewStonesRegularModeAction :: QAction.QAction
   , myViewStonesOneColorModeAction :: QAction.QAction
@@ -122,128 +124,133 @@ create ui = do
   let toolTypes = enumFrom minBound
   modes <- readModes ui
 
-  owner <- getMainWindow ui
+  owner <- getMainWindow "Actions.create" ui
 
   -- File actions.
-  fileNew9Action <- QAction.newWithText owner "New &9x9 board"
-  on fileNew9Action QAction.triggeredSignal $ const $ void $ openNewBoard (Just ui) (Just (9, 9))
+  fileNew9Action <- QAction.newWithText "New &9x9 board" owner
+  connect_ fileNew9Action QAction.triggeredSignal $ \_ ->
+    void $ openNewBoard (Just ui) (Just (9, 9))
 
-  fileNew13Action <- QAction.newWithText owner "New 1&3x13 board"
-  on fileNew13Action QAction.triggeredSignal $ const $ void $ openNewBoard (Just ui) (Just (13, 13))
+  fileNew13Action <- QAction.newWithText "New 1&3x13 board" owner
+  connect_ fileNew13Action QAction.triggeredSignal $ \_ ->
+    void $ openNewBoard (Just ui) (Just (13, 13))
 
-  fileNew19Action <- QAction.newWithText owner "New &19x19 board"
-  on fileNew19Action QAction.triggeredSignal $ const $ void $ openNewBoard (Just ui) (Just (19, 19))
+  fileNew19Action <- QAction.newWithText "New &19x19 board" owner
+  connect_ fileNew19Action QAction.triggeredSignal $ \_ ->
+    void $ openNewBoard (Just ui) (Just (19, 19))
 
-  fileNewCustomAction <- QAction.newWithText owner "New &custom board..."
-  on fileNewCustomAction QAction.triggeredSignal $ withScopedPtr QDialog.new $ \dialog -> do
-    QWidget.setWindowTitle dialog "New custom board"
+  fileNewCustomAction <- QAction.newWithText "New &custom board..." owner
+  connect_ fileNewCustomAction QAction.triggeredSignal $ \_ ->
+    withScopedPtr QDialog.new $ \dialog -> do
+      QWidget.setWindowTitle dialog "New custom board"
 
-    dialogBox <- QVBoxLayout.new
-    controlsBox <- QGridLayout.new
-    buttonsBox <- QDialogButtonBox.new
-    QWidget.setLayout dialog dialogBox
-    QLayout.addLayout dialogBox controlsBox
-    QBoxLayout.addSpacing 10
-    QLayout.addWidget dialogBox buttonsBox
+      dialogBox <- QVBoxLayout.new
+      controlsBox <- QGridLayout.new
+      buttonBox <- QDialogButtonBox.new
+      QWidget.setLayout dialog dialogBox
+      QBoxLayout.addLayout dialogBox controlsBox
+      QBoxLayout.addSpacing dialogBox 10
+      QBoxLayout.addWidget dialogBox buttonBox
 
-    -- SGF only supports boards up to 'boardSizeMax', but Goatee works fine with
-    -- larger boards.  The spinner wants an upper bound, so let's at least set
-    -- something that isn't too outrageous along a single dimension.
-    let arbitraryUpperLimit = 1000
-        makeSpinButton lower upper = do
-          spin <- QDial.new
-          QAbstractSlider.setMinimum spin lower
-          QAbstractSlider.setMaximum spin upper
-          return spin
-        makeBoardSizeSpinButton = makeSpinButton boardSizeMin arbitraryUpperLimit
+      -- SGF only supports boards up to 'boardSizeMax', but Goatee works fine with
+      -- larger boards.  The spinner wants an upper bound, so let's at least set
+      -- something that isn't too outrageous along a single dimension.
+      let arbitraryUpperLimit = 1000
+          makeSpinBox lower upper = do
+            spin <- QSpinBox.new
+            QSpinBox.setRange spin lower upper
+            return spin
+          makeBoardSizeSpinBox = makeSpinBox boardSizeMin arbitraryUpperLimit
 
-    widthLabel <- QLabel.newWithText "&Width"
-    widthSpin <- makeBoardSizeSpinButton
-    QLabel.setBuddy widthLabel widthSpin
-    QGridLayout.addWidget controlsBox widthLabel 0 0
-    QGridLayout.addWidget controlsBox widthSpin 0 1
+      widthLabel <- QLabel.newWithText "&Width"
+      widthSpin <- makeBoardSizeSpinBox
+      QLabel.setBuddy widthLabel widthSpin
+      QGridLayout.addWidget controlsBox widthLabel 0 0
+      QGridLayout.addWidget controlsBox widthSpin 0 1
 
-    heightLabel <- QLabel.newWithText "&Height"
-    heightSpin <- makeBoardSizeSpinButton
-    QLabel.setBuddy heightLabel heightSpin
-    QGridLayout.addWidget controlsBox heightLabel 1 0
-    QGridLayout.addWidget controlsBox heightSpin 1 1
+      heightLabel <- QLabel.newWithText "&Height"
+      heightSpin <- makeBoardSizeSpinBox
+      QLabel.setBuddy heightLabel heightSpin
+      QGridLayout.addWidget controlsBox heightLabel 1 0
+      QGridLayout.addWidget controlsBox heightSpin 1 1
 
-    handicapLabel <- QLabel.newWithText "H&andicap"
-    handicapSpin <- makeSpinButton 0 9
-    QLabel.setBuddy handicapLabel handicapSpin
-    QGridLayout.addWidget controlsBox handicapLabel 2 0
-    QGridLayout.addWidget controlsBox handicapSpin 2 1
+      handicapLabel <- QLabel.newWithText "H&andicap"
+      handicapSpin <- makeSpinBox 0 9
+      QLabel.setBuddy handicapLabel handicapSpin
+      QGridLayout.addWidget controlsBox handicapLabel 2 0
+      QGridLayout.addWidget controlsBox handicapSpin 2 1
 
-    komiLabel <- QLabel.newWithText "&Komi"
-    komiEdit <- QLineEdit.new
-    komiValidator <- QDoubleValidator.newWithRange (-1000) 1000 1
-    QLabel.setBuddy komiLabel komiEdit
-    QLineEdit.setText komiEdit "0"
-    QLineEdit.setValidator komiEdit komiValidator
-    QGridLayout.addWidget controlsBox komiLabel 3 0
-    QGridLayout.addWidget controlsBox komiEdit 3 1
+      komiLabel <- QLabel.newWithText "&Komi"
+      komiEdit <- QLineEdit.new
+      komiValidator <- QDoubleValidator.newWithOptions (-1000) 1000 1
+      QLabel.setBuddy komiLabel komiEdit
+      QLineEdit.setText komiEdit "0"
+      QLineEdit.setValidator komiEdit komiValidator
+      QGridLayout.addWidget controlsBox komiLabel 3 0
+      QGridLayout.addWidget controlsBox komiEdit 3 1
 
-    okButton <-
-      QDialogButtonBox.addStandardButton buttonBox QDialogButtonBox.StandardButton_Ok
-    cancelButton <-
-      QDialogButtonBox.addStandardButton buttonBox QDialogButtonBox.StandardButton_Cancel
-    QPushButton.setDefault okButton True
+      okButton <-
+        QDialogButtonBox.addStandardButton buttonBox
+        QDialogButtonBox.QDialogButtonBoxStandardButton_Ok
+      cancelButton <-
+        QDialogButtonBox.addStandardButton buttonBox
+        QDialogButtonBox.QDialogButtonBoxStandardButton_Cancel
+      QPushButton.setDefault okButton True
 
-    QAbstractSlider.setValue widthSpin $ fromIntegral boardSizeDefault
-    QAbstractSlider.setValue heightSpin $ fromIntegral boardSizeDefault
+      QSpinBox.setValue widthSpin boardSizeDefault
+      QSpinBox.setValue heightSpin boardSizeDefault
 
-    response <- QDialog.exec dialog
-    width <- QAbstractSlider.value widthSpin
-    height <- QAbstractSlider.value heightSpin
-    handicap <- QAbstractSlider.value handicapSpin
-    -- TODO Don't just 'read' here.
-    komi <- BF.fromDouble . read <$> QLineEdit.text komiEdit
-    when (response == QDialog.DialogCode_Accepted) $ do
-      ui' <- openNewBoard (Just ui) (Just (width, height))
-      when (komi /= 0) $ doUiGo ui' $ putProperty $ KM komi
-      when (handicap > 0) $ do
-        -- If the board size + handicap configuration is known, then set up the
-        -- board for the handicap, otherwise, leave the user to do it.
-        --
-        -- TODO If the configuration is unknown and handicap >= 2, then maybe
-        -- set HA at least, anyway?
-        let stones = fromMaybe [] $ handicapStones width height handicap
-        unless (null stones) $ do
-          doUiGo ui' $ do
-            putProperty $ HA handicap
-            putProperty $ AB $ coords stones
-            putProperty $ PL White
-          setDirty ui' False
+      response <- QDialog.exec dialog
+      width <- QSpinBox.value widthSpin
+      height <- QSpinBox.value heightSpin
+      handicap <- QSpinBox.value handicapSpin
+      -- TODO Don't just 'read' here.
+      komi <- BF.fromDouble . read <$> QLineEdit.text komiEdit
+      when (response == fromEnum QDialog.QDialogDialogCode_Accepted) $ do
+        ui' <- openNewBoard (Just ui) (Just (width, height))
+        when (komi /= 0) $ doUiGo ui' $ putProperty $ KM komi
+        when (handicap > 0) $ do
+          -- If the board size + handicap configuration is known, then set up the
+          -- board for the handicap, otherwise, leave the user to do it.
+          --
+          -- TODO If the configuration is unknown and handicap >= 2, then maybe
+          -- set HA at least, anyway?
+          let stones = fromMaybe [] $ handicapStones width height handicap
+          unless (null stones) $ do
+            doUiGo ui' $ do
+              putProperty $ HA handicap
+              putProperty $ AB $ coords stones
+              putProperty $ PL White
+            setDirty ui' False
 
-  fileOpenAction <- QAction.newWithText owner "&Open file..."
-  on fileOpenAction QAction.triggeredSignal $ const $ fileOpen ui
+  fileOpenAction <- QAction.newWithText "&Open file..." owner
+  connect_ fileOpenAction QAction.triggeredSignal $ const $ fileOpen ui
 
-  fileSaveAction <- QAction.newWithText owner "&Save file"
-  on fileSaveAction QAction.triggeredSignal $ const $ void $ fileSave ui
+  fileSaveAction <- QAction.newWithText "&Save file" owner
+  connect_ fileSaveAction QAction.triggeredSignal $ const $ void $ fileSave ui
 
-  fileSaveAsAction <- QAction.newWithText owner "Sa&ve file as..."
-  on fileSaveAsAction QAction.triggeredSignal $ const $ void $ fileSaveAs ui
+  fileSaveAsAction <- QAction.newWithText "Sa&ve file as..." owner
+  connect_ fileSaveAsAction QAction.triggeredSignal $ const $ void $ fileSaveAs ui
 
-  fileCloseAction <- QAction.newWithText owner "&Close"
-  on fileCloseAction QAction.triggeredSignal $ const $ void $ fileClose ui
+  fileCloseAction <- QAction.newWithText "&Close" owner
+  connect_ fileCloseAction QAction.triggeredSignal $ const $ void $ fileClose ui
 
-  fileQuitAction <- QAction.newWithText owner "&Quit"
-  on fileQuitAction QAction.triggeredSignal $ const $ void $ fileQuit ui
+  fileQuitAction <- QAction.newWithText "&Quit" owner
+  connect_ fileQuitAction QAction.triggeredSignal $ const $ void $ fileQuit ui
 
   -- Edit actions.
-  editCutNodeAction <- QAction.newWithText owner "Cut current node"
-  on editCutNodeAction QAction.triggeredSignal $ const $ editCutNode ui
+  editCutNodeAction <- QAction.newWithText "Cut current node" owner
+  connect_ editCutNodeAction QAction.triggeredSignal $ const $ editCutNode ui
 
-  editCopyNodeAction <- QAction.newWithText owner "Copy current node"
-  on editCopyNodeAction QAction.triggeredSignal $ const $ editCopyNode ui
+  editCopyNodeAction <- QAction.newWithText "Copy current node" owner
+  connect_ editCopyNodeAction QAction.triggeredSignal $ const $ editCopyNode ui
 
-  editPasteNodeAction <- QAction.newWithText owner "Paste node as child"
-  on editPasteNodeAction QAction.triggeredSignal $ const $ editPasteNode ui
+  editPasteNodeAction <- QAction.newWithText "Paste node as child" owner
+  connect_ editPasteNodeAction QAction.triggeredSignal $ const $ editPasteNode ui
 
   -- Game actions.
-  gamePassAction <- QAction.newWithText owner "&Pass"
-  on gamePassAction QAction.triggeredSignal $ const $ playAt ui Nothing
+  gamePassAction <- QAction.newWithText "&Pass" owner
+  connect_ gamePassAction QAction.triggeredSignal $ const $ playAt ui Nothing
 
   gameVariationsWhichActionGroup <- QActionGroup.new owner
   gameVariationsChildAction <-
@@ -266,59 +273,59 @@ create ui = do
   QAction.setCheckable gameVariationsBoardMarkupOffAction True
   QAction.setToolTip gameVariationsBoardMarkupOffAction "Hide move variations on the board"
 
-  on gameVariationsChildAction QAction.toggledSignal $ \checked -> when checked $
+  connect_ gameVariationsChildAction QAction.toggledSignal $ \checked -> when checked $
     doUiGo ui $ modifyVariationMode $ \mode -> mode { variationModeSource = ShowChildVariations }
-  on gameVariationsCurrentAction QAction.toggledSignal $ \checked -> when checked $
+  connect_ gameVariationsCurrentAction QAction.toggledSignal $ \checked -> when checked $
     doUiGo ui $ modifyVariationMode $ \mode -> mode { variationModeSource = ShowCurrentVariations }
 
-  on gameVariationsBoardMarkupOnAction QAction.toggledSignal $ \checked -> when checked $ do
+  connect_ gameVariationsBoardMarkupOnAction QAction.toggledSignal $ \checked -> when checked $ do
     doUiGo ui $ modifyVariationMode $ \mode -> mode { variationModeBoardMarkup = True }
-  on gameVariationsBoardMarkupOffAction QAction.toggledSignal $ \checked -> when checked $ do
+  connect_ gameVariationsBoardMarkupOffAction QAction.toggledSignal $ \checked -> when checked $ do
     doUiGo ui $ modifyVariationMode $ \mode -> mode { variationModeBoardMarkup = False }
 
   -- Tool actions.
   toolActions <- QActionGroup.new owner
   toolActionMap <- fmap Map.fromList $ forM toolTypes $ \toolType -> do
     AnyTool tool <- findTool ui toolType
-    toolAction <- QActionGroup.addNewAction $ toolLabel tool
+    toolAction <- QActionGroup.addNewAction toolActions $ toolLabel tool
     QAction.setCheckable toolAction True
-    on toolAction QAction.toggledSignal $ \checked -> when checked $ setTool ui toolType
+    connect_ toolAction QAction.toggledSignal $ \checked -> when checked $ setTool ui toolType
     return (toolType, toolAction)
 
   -- View actions.
-  viewHighlightCurrentMovesAction <- QAction.newWithText owner "Highlight &current moves"
+  viewHighlightCurrentMovesAction <- QAction.newWithText "Highlight &current moves" owner
   QAction.setCheckable viewHighlightCurrentMovesAction True
-  on viewHighlightCurrentMovesAction QAction.toggledSignal $ \checked ->
+  connect_ viewHighlightCurrentMovesAction QAction.toggledSignal $ \checked ->
     modifyModes ui $ \modes -> return modes { uiHighlightCurrentMovesMode = checked }
 
   viewStonesActionGroup <- QActionGroup.new owner
   viewStonesRegularModeAction <- QActionGroup.addNewAction viewStonesActionGroup "_Regular"
   QAction.setCheckable viewStonesRegularModeAction True
-  QAction.setTooltip viewStonesRegularModeAction "Regular Go: Render stones on the board normally."
+  QAction.setToolTip viewStonesRegularModeAction "Regular Go: Render stones on the board normally."
   viewStonesOneColorModeAction <- QActionGroup.addNewAction viewStonesActionGroup "&One-color"
   QAction.setCheckable viewStonesOneColorModeAction True
-  QAction.setTooltip viewStonesOneColorModeAction
+  QAction.setToolTip viewStonesOneColorModeAction
     "One-color Go: Both players use the same color stones."
   viewStonesBlindModeAction <- QActionGroup.addNewAction viewStonesActionGroup "_Blind"
   QAction.setCheckable viewStonesBlindModeAction True
-  QAction.setTooltip viewStonesBlindModeAction "Blind Go: No stones are visible on the board."
+  QAction.setToolTip viewStonesBlindModeAction "Blind Go: No stones are visible on the board."
 
-  on viewStonesRegularModeAction QAction.toggledSignal $ \checked ->
+  connect_ viewStonesRegularModeAction QAction.toggledSignal $ \checked ->
     when checked $ modifyModes ui $ \modes ->
     return modes { uiViewStonesMode = ViewStonesRegularMode }
-  on viewStonesOneColorModeAction QAction.toggledSignal $ \checked ->
+  connect_ viewStonesOneColorModeAction QAction.toggledSignal $ \checked ->
     when checked $ modifyModes ui $ \modes ->
     return modes { uiViewStonesMode = ViewStonesOneColorMode }
-  on viewStonesBlindModeAction QAction.toggledSignal $ \checked ->
+  connect_ viewStonesBlindModeAction QAction.toggledSignal $ \checked ->
     when checked $ modifyModes ui $ \modes ->
     return modes { uiViewStonesMode = ViewStonesBlindMode }
 
   -- Help actions.
-  helpKeyBindingsAction <- QAction.newWithText owner "&Key bindings"
-  on helpKeyBindingsAction QAction.triggeredSignal $ const $ helpKeyBindings ui
+  helpKeyBindingsAction <- QAction.newWithText "&Key bindings" owner
+  connect_ helpKeyBindingsAction QAction.triggeredSignal $ const $ helpKeyBindings ui
 
-  helpAboutAction <- QAction.newWithText owner "&About"
-  on helpAboutAction QAction.triggeredSignal $ const $ helpAbout ui
+  helpAboutAction <- QAction.newWithText "&About" owner
+  connect_ helpAboutAction QAction.triggeredSignal $ const $ helpAbout ui
 
   -- TODO Don't need this now?
   --actionActivate =<<
@@ -350,7 +357,6 @@ create ui = do
         , myGameVariationsBoardMarkupOffAction = gameVariationsBoardMarkupOffAction
         , myToolActions = toolActions
         , myToolActionMap = toolActionMap
-        , mySomeToolAction = someToolAction
         , myViewHighlightCurrentMovesAction = viewHighlightCurrentMovesAction
         , myViewStonesRegularModeAction = viewStonesRegularModeAction
         , myViewStonesOneColorModeAction = viewStonesOneColorModeAction
@@ -405,8 +411,8 @@ updateVariationModeActions :: Actions ui -> Cursor -> IO ()
 updateVariationModeActions me cursor = do
   let new = rootInfoVariationMode $ gameInfoRootInfo $ boardGameInfo $
             cursorBoard cursor
-      newSource = fromEnum $ variationModeSource new
-      newBoardMarkup = fromEnum $ variationModeBoardMarkup new
+      newSource = variationModeSource new
+      newBoardMarkup = variationModeBoardMarkup new
       sourceAction = case newSource of
         ShowChildVariations -> myGameVariationsChildAction me
         ShowCurrentVariations -> myGameVariationsCurrentAction me

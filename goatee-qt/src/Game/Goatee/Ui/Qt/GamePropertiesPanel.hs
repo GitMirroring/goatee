@@ -34,14 +34,24 @@ import Game.Goatee.Lib.Board
 import Game.Goatee.Lib.Monad hiding (on)
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
-import Game.Goatee.Ui.Qt.Utils
+-- TODO(Qt) REMOVEME import Game.Goatee.Ui.Qt.Utils
 import Game.Goatee.Ui.Qt.Widget
+import Graphics.UI.Qtah.Event (onEvent)
+import qualified Graphics.UI.Qtah.Gui.QFocusEvent as QFocusEvent
+import Graphics.UI.Qtah.Signal (connect_)
+import qualified Graphics.UI.Qtah.Widgets.QAbstractButton as QAbstractButton
+import qualified Graphics.UI.Qtah.Widgets.QBoxLayout as QBoxLayout
 import qualified Graphics.UI.Qtah.Widgets.QCheckBox as QCheckBox
+import qualified Graphics.UI.Qtah.Widgets.QDoubleSpinBox as QDoubleSpinBox
+import qualified Graphics.UI.Qtah.Widgets.QFrame as QFrame
 import qualified Graphics.UI.Qtah.Widgets.QGridLayout as QGridLayout
+import qualified Graphics.UI.Qtah.Widgets.QHBoxLayout as QHBoxLayout
 import qualified Graphics.UI.Qtah.Widgets.QLabel as QLabel
+import qualified Graphics.UI.Qtah.Widgets.QLineEdit as QLineEdit
 import qualified Graphics.UI.Qtah.Widgets.QScrollArea as QScrollArea
 import qualified Graphics.UI.Qtah.Widgets.QTextEdit as QTextEdit
 import qualified Graphics.UI.Qtah.Widgets.QVBoxLayout as QVBoxLayout
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 
 -- A getter for 'Stringlike' 'GameInfo' fields.
 data InfoGetter = forall a. Stringlike a => InfoGetter (GameInfo -> Maybe a)
@@ -52,39 +62,39 @@ data GamePropertiesPanel ui = GamePropertiesPanel
   , myWidget :: QWidget.QWidget
 
     -- Black's info.
-  , myBlackNameEdit :: GoateeEdit
-  , myBlackRankEdit :: GoateeEdit
-  , myBlackTeamEdit :: GoateeEdit
+  , myBlackNameEdit :: GoateeLineEdit
+  , myBlackRankEdit :: GoateeLineEdit
+  , myBlackTeamEdit :: GoateeLineEdit
 
     -- White's info.
-  , myWhiteNameEdit :: GoateeEdit
-  , myWhiteRankEdit :: GoateeEdit
-  , myWhiteTeamEdit :: GoateeEdit
+  , myWhiteNameEdit :: GoateeLineEdit
+  , myWhiteRankEdit :: GoateeLineEdit
+  , myWhiteTeamEdit :: GoateeLineEdit
 
     -- Game rules.
-  , myRulesetEdit :: GoateeEdit
-  , myMainTimeSpin :: GoateeSpinButton
-  , myMainTimeLabel :: QLabel.Label
-  , myOvertimeEdit :: GoateeEdit
+  , myRulesetEdit :: GoateeLineEdit
+  , myMainTimeSpin :: GoateeSpinBox
+  , myMainTimeLabel :: QLabel.QLabel
+  , myOvertimeEdit :: GoateeLineEdit
   , myGameResultDisplayCheck :: QCheckBox.QCheckBox
-  , myGameResultEdit :: GoateeEdit
+  , myGameResultEdit :: GoateeLineEdit
 
     -- Game editors.
-  , myGameAnnotatorEdit :: GoateeEdit
-  , myGameEntererEdit :: GoateeEdit
+  , myGameAnnotatorEdit :: GoateeLineEdit
+  , myGameEntererEdit :: GoateeLineEdit
 
     -- Game context.
-  , myEventNameEdit :: GoateeEdit
-  , myGamePlaceEdit :: GoateeEdit
-  , myGameRoundEdit :: GoateeEdit
-  , myGameDatesEdit :: GoateeEdit
-  , myGameNameEdit :: GoateeEdit
-  , myGameSourceEdit :: GoateeEdit
-  , myGameCopyrightEdit :: GoateeEdit
+  , myEventNameEdit :: GoateeLineEdit
+  , myGamePlaceEdit :: GoateeLineEdit
+  , myGameRoundEdit :: GoateeLineEdit
+  , myGameDatesEdit :: GoateeLineEdit
+  , myGameNameEdit :: GoateeLineEdit
+  , myGameSourceEdit :: GoateeLineEdit
+  , myGameCopyrightEdit :: GoateeLineEdit
 
     -- Further commentary.
-  , myGameOpeningEdit :: GoateeEdit
-  , myGameCommentTextView :: QTextEdit.QTextEdit
+  , myGameOpeningEdit :: GoateeLineEdit
+  , myGameCommentTextEdit :: QTextEdit.QTextEdit
   }
 
 instance UiCtrl go ui => UiView go ui (GamePropertiesPanel ui) where
@@ -101,9 +111,9 @@ create ui = do
   scrollContents <- QWidget.new
   box <- QVBoxLayout.new
   grid <- QGridLayout.new
-  QScrollArea.setWidget scrollContents
+  QScrollArea.setWidget scroll scrollContents
   QWidget.setLayout scrollContents box
-  QWidget.addLayout box grid
+  QBoxLayout.addLayout box grid
 
   nextRowRef <- newIORef 0
   let nextRow = do
@@ -113,22 +123,22 @@ create ui = do
       addSeparator = do
         row <- nextRow
         separator <- QFrame.new
-        QFrame.setShape separator QFrame.Shape_HLine
-        QFrame.setShape separator QFrame.Shadow_Sunken
+        QFrame.setFrameShape separator QFrame.QFrameShape_HLine
+        QFrame.setFrameShadow separator QFrame.QFrameShadow_Sunken
         QWidget.setMinimumHeight separator 2
         QGridLayout.addWidgetWithSpan grid separator row 0 1 2
-      addWidget :: QWidgetPtr widget => String -> widget -> IO widget
+      addWidget :: QWidget.QWidgetPtr widget => String -> widget -> IO widget
       addWidget labelText widget = do
         row <- nextRow
         label <- QLabel.newWithText labelText
         QLabel.setBuddy label widget
-        QGridLayout.addWidget grid labelText row 0
+        QGridLayout.addWidget grid label row 0
         QGridLayout.addWidget grid widget row 1
         return widget
-      addWideWidget :: QWidgetPtr widget => widget -> IO widget
+      addWideWidget :: QWidget.QWidgetPtr widget => widget -> IO widget
       addWideWidget widget = do
         row <- nextRow
-        QWidget.addWidgetWithSpan grid widget row 0 1 2
+        QGridLayout.addWidgetWithSpan grid widget row 0 1 2
         return widget
       addLineEdit :: String -> IO GoateeLineEdit
       addLineEdit labelText = do
@@ -146,17 +156,18 @@ create ui = do
   addSeparator
   rulesetEdit <- addLineEdit "Ruleset"
 
-  mainTimeBox <- hBoxNew True 0
-  mainTimeSpin <- goateeSpinButtonNewWithRange 0 3155692600 {- 100 years -} 1
-  let mainTimeSpinWidget = goateeSpinButtonWidget mainTimeSpin
-  spinButtonSetDigits mainTimeSpinWidget 1
-  mainTimeLabel <- labelNew (Nothing :: Maybe String)
-  boxPackStart mainTimeBox mainTimeSpinWidget PackGrow 0
-  boxPackStart mainTimeBox mainTimeLabel PackNatural 0
-  addWidget "Time" mainTimeBox
+  mainTimeWidget <- QWidget.new
+  mainTimeBox <- QHBoxLayout.new
+  QWidget.setLayout mainTimeWidget mainTimeBox
+  mainTimeSpin <- goateeSpinBoxNewWithRange 1 0 3155692600 {- 100 years -} 1
+  QDoubleSpinBox.setSuffix (goateeSpinBoxWidget mainTimeSpin) " sec"
+  mainTimeLabel <- QLabel.new
+  QBoxLayout.addWidget mainTimeBox $ goateeSpinBoxWidget mainTimeSpin
+  QBoxLayout.addWidget mainTimeBox mainTimeLabel
+  addWidget "Time" mainTimeWidget
 
   overtimeEdit <- addLineEdit "Overtime"
-  gameResultDisplayCheck <- addWideWidget =<< checkButtonNewWithLabel "Show game result"
+  gameResultDisplayCheck <- addWideWidget =<< QCheckBox.newWithText "Show game result"
   gameResultEdit <- addLineEdit "Result"
   addSeparator
   gameAnnotatorEdit <- addLineEdit "Annotator"
@@ -171,19 +182,12 @@ create ui = do
   gameCopyrightEdit <- addLineEdit "Copyright"
   addSeparator
   gameOpeningEdit <- addLineEdit "Opening"
-  addWideWidget =<< labelNew (Just "Game comment:")
+  addWideWidget =<< QLabel.newWithText "Game comment:"
 
-  gameCommentScroll <- scrolledWindowNew Nothing Nothing
-  scrolledWindowSetPolicy scroll PolicyAutomatic PolicyAutomatic
-  gameCommentTextView <- textViewNew
-  -- Set a minimum height on the text view, otherwise it's too short.
-  widgetSetSizeRequest gameCommentTextView 0 175
-  containerAdd gameCommentScroll gameCommentTextView
-  boxPackStart box gameCommentScroll PackNatural 0
-
-  gameCommentTextViewSetter <- textViewConfigure gameCommentTextView $ \value ->
-    doUiGo ui $ void $ modifyGameInfo $ \info ->
-    info { gameInfoGameComment = if null value then Nothing else Just $ stringToSgf value }
+  gameCommentTextEdit <- QTextEdit.new
+  QTextEdit.setAcceptRichText gameCommentTextEdit False
+  -- TODO(Qt) With Qt>=5.2, set placeholder text.
+  QBoxLayout.addWidgetWithStretch box gameCommentTextEdit 1
 
   addedRowCount <- readIORef nextRowRef
   when (addedRowCount /= rows) $ fail $
@@ -195,7 +199,7 @@ create ui = do
   let me = GamePropertiesPanel
         { myUi = ui
         , myState = state
-        , myWidget = toWidget scroll
+        , myWidget = QWidget.cast scroll
 
         , myBlackNameEdit = blackNameEdit
         , myBlackRankEdit = blackRankEdit
@@ -224,8 +228,7 @@ create ui = do
         , myGameCopyrightEdit = gameCopyrightEdit
 
         , myGameOpeningEdit = gameOpeningEdit
-        , myGameCommentTextView = gameCommentTextView
-        , myGameCommentTextViewSetter = gameCommentTextViewSetter
+        , myGameCommentTextEdit = gameCommentTextEdit
         }
 
   initialize me
@@ -233,92 +236,97 @@ create ui = do
 
 initialize :: UiCtrl go ui => GamePropertiesPanel ui -> IO ()
 initialize me = do
+  let ui = myUi me
   register me [AnyEvent gameInfoChangedEvent]
-
   viewUpdate me
 
-  connectEntry me (myBlackNameEntry me) gameInfoBlackName $ \x info ->
+  connectEdit me (myBlackNameEdit me) gameInfoBlackName $ \x info ->
     info { gameInfoBlackName = x }
-  connectEntry me (myBlackRankEntry me) gameInfoBlackRank $ \x info ->
+  connectEdit me (myBlackRankEdit me) gameInfoBlackRank $ \x info ->
     info { gameInfoBlackRank = x }
-  connectEntry me (myBlackTeamEntry me) gameInfoBlackTeamName $ \x info ->
+  connectEdit me (myBlackTeamEdit me) gameInfoBlackTeamName $ \x info ->
     info { gameInfoBlackTeamName = x }
 
-  connectEntry me (myWhiteNameEntry me) gameInfoWhiteName $ \x info ->
+  connectEdit me (myWhiteNameEdit me) gameInfoWhiteName $ \x info ->
     info { gameInfoWhiteName = x }
-  connectEntry me (myWhiteRankEntry me) gameInfoWhiteRank $ \x info ->
+  connectEdit me (myWhiteRankEdit me) gameInfoWhiteRank $ \x info ->
     info { gameInfoWhiteRank = x }
-  connectEntry me (myWhiteTeamEntry me) gameInfoWhiteTeamName $ \x info ->
+  connectEdit me (myWhiteTeamEdit me) gameInfoWhiteTeamName $ \x info ->
     info { gameInfoWhiteTeamName = x }
 
-  connectEntry me (myRulesetEntry me) gameInfoRuleset $ \x info -> info { gameInfoRuleset = x }
-  connect me (goateeSpinButtonOnSpinned $ myMainTimeSpin me) $ \x info ->
+  connectEdit me (myRulesetEdit me) gameInfoRuleset $ \x info -> info { gameInfoRuleset = x }
+  doConnect me (goateeSpinBoxOnSpinned $ myMainTimeSpin me) $ \x info ->
     info { gameInfoBasicTimeSeconds = if x == 0 then Nothing else Just x }
-  connectEntry me (myOvertimeEntry me) gameInfoOvertime $ \x info -> info { gameInfoOvertime = x }
+  connectEdit me (myOvertimeEdit me) gameInfoOvertime $ \x info -> info { gameInfoOvertime = x }
   let gameResultCheck = myGameResultDisplayCheck me
-  on gameResultCheck toggled $ viewUpdate me
-  connectEntry' me (myGameResultEntry me) (get gameResultCheck toggleButtonActive) gameInfoResult $
+  connect_ gameResultCheck QAbstractButton.toggledSignal $ \_ -> viewUpdate me
+  connectEdit' me (myGameResultEdit me) (QAbstractButton.isChecked gameResultCheck) gameInfoResult $
     \x info -> info { gameInfoResult = x }
 
-  connectEntry me (myGameAnnotatorEntry me) gameInfoAnnotatorName $ \x info ->
+  connectEdit me (myGameAnnotatorEdit me) gameInfoAnnotatorName $ \x info ->
     info { gameInfoAnnotatorName = x }
-  connectEntry me (myGameEntererEntry me) gameInfoEntererName $ \x info ->
+  connectEdit me (myGameEntererEdit me) gameInfoEntererName $ \x info ->
     info { gameInfoEntererName = x }
 
-  connectEntry me (myEventNameEntry me) gameInfoEvent $ \x info -> info { gameInfoEvent = x }
-  connectEntry me (myGamePlaceEntry me) gameInfoPlace $ \x info -> info { gameInfoPlace = x }
-  connectEntry me (myGameRoundEntry me) gameInfoRound $ \x info -> info { gameInfoRound = x }
-  connectEntry me (myGameDatesEntry me) gameInfoDatesPlayed $ \x info ->
+  connectEdit me (myEventNameEdit me) gameInfoEvent $ \x info -> info { gameInfoEvent = x }
+  connectEdit me (myGamePlaceEdit me) gameInfoPlace $ \x info -> info { gameInfoPlace = x }
+  connectEdit me (myGameRoundEdit me) gameInfoRound $ \x info -> info { gameInfoRound = x }
+  connectEdit me (myGameDatesEdit me) gameInfoDatesPlayed $ \x info ->
     info { gameInfoDatesPlayed = x }
-  connectEntry me (myGameNameEntry me) gameInfoGameName $ \x info -> info { gameInfoGameName = x }
-  connectEntry me (myGameSourceEntry me) gameInfoSource $ \x info -> info { gameInfoSource = x }
-  connectEntry me (myGameCopyrightEntry me) gameInfoCopyright $ \x info ->
+  connectEdit me (myGameNameEdit me) gameInfoGameName $ \x info -> info { gameInfoGameName = x }
+  connectEdit me (myGameSourceEdit me) gameInfoSource $ \x info -> info { gameInfoSource = x }
+  connectEdit me (myGameCopyrightEdit me) gameInfoCopyright $ \x info ->
     info { gameInfoCopyright = x }
 
-  connectEntry me (myGameOpeningEntry me) gameInfoOpeningComment $ \x info ->
+  connectEdit me (myGameOpeningEdit me) gameInfoOpeningComment $ \x info ->
     info { gameInfoOpeningComment = x }
 
--- | @connectEntry me entry getter setter@ binds a 'LineEdit' to a field
+  connect_ (myGameCommentTextEdit me) QTextEdit.textChangedSignal $ do
+    value <- QTextEdit.toPlainText $ myGameCommentTextEdit me
+    doUiGo ui $ void $ modifyGameInfo $ \info ->
+      info { gameInfoGameComment = if null value then Nothing else Just $ stringToSgf value }
+
+-- | @connectEdit me edit getter setter@ binds a 'LineEdit' to a field
 -- in the current 'GameInfo' so that changes in one affect the other.
 -- Empty strings are coerced to 'Nothing' and vice versa.
 --
 -- When a 'LineEdit' is changed, we immediately write the value back to
 -- the model: we can't wait until focus out because e.g. opening menus
 -- doesn't fire focus-out events.  We also inhibit this widget's model
--- change handler assigning back to the entry, because e.g. we don't
+-- change handler assigning back to the edit, because e.g. we don't
 -- want to canonicalize "B+1.0" to "B+1" as soon as it's typed.
 -- Instead, we do the model-to-view canonicalizing update on
 -- focus-out.
---
--- TODO Is the above comment true for Qt as it is for GTK+?
-connectEntry :: (UiCtrl go ui, Stringlike a)
-             => GamePropertiesPanel ui
-             -> GoateeLineEdit
-             -> (GameInfo -> Maybe a)
-             -> (Maybe a -> GameInfo -> GameInfo)
-             -> IO ()
-connectEntry me entry = connectEntry' me entry (return True)
+connectEdit :: (UiCtrl go ui, Stringlike a)
+            => GamePropertiesPanel ui
+            -> GoateeLineEdit
+            -> (GameInfo -> Maybe a)
+            -> (Maybe a -> GameInfo -> GameInfo)
+            -> IO ()
+connectEdit me edit = connectEdit' me edit (return True)
 
--- | This is like 'connectEntry'.  The additional @IO Bool@ can return false to
--- indicate that a change in the entry should not be written to the model;
+-- | This is like 'connectEdit'.  The additional @IO Bool@ can return false to
+-- indicate that a change in the edit should not be written to the model;
 -- returning true writes the change.
-connectEntry' :: (UiCtrl go ui, Stringlike a)
+connectEdit' :: (UiCtrl go ui, Stringlike a)
               => GamePropertiesPanel ui
               -> GoateeLineEdit
               -> IO Bool
               -> (GameInfo -> Maybe a)
               -> (Maybe a -> GameInfo -> GameInfo)
               -> IO ()
-connectEntry' me entry propagateChangesToModel modelGetter modelSetter = do
+connectEdit' me edit propagateChangesToModel modelGetter modelSetter = do
   let ui = myUi me
-  goateeLineEditOnChange entry $ \value -> do
+  goateeLineEditOnChange edit $ \value -> do
     propagate <- propagateChangesToModel
     when propagate $ doUiGo ui $ void $ modifyGameInfo $ modelSetter $
       if null value then Nothing else Just $ stringToSgf value
-  on (goateeLineEditWidget entry) focusOutEvent $ liftIO $ do
-    cursor <- readCursor ui
-    goateeLineEditSetText entry $ maybe "" sgfToString $ modelGetter $
-      boardGameInfo $ cursorBoard cursor
+  onEvent (goateeLineEditWidget edit) $ \(e :: QFocusEvent.QFocusEvent) -> do
+    lostFocus <- QFocusEvent.lostFocus e
+    when lostFocus $ do
+      cursor <- readCursor ui
+      goateeLineEditSetText edit $ maybe "" sgfToString $ modelGetter $
+        boardGameInfo $ cursorBoard cursor
     return False
   return ()
 
@@ -327,12 +335,12 @@ connectEntry' me entry propagateChangesToModel modelGetter modelSetter = do
 -- @a -> IO ()@ handler that takes a value and puts it into the model using
 -- @setter@, and immediately gives it to @connectFn@, which is in charge of
 -- registering the handler.
-connect :: UiCtrl go ui
+doConnect :: UiCtrl go ui
         => GamePropertiesPanel ui
         -> ((a -> IO ()) -> IO ())
         -> (a -> GameInfo -> GameInfo)
         -> IO ()
-connect me connectFn modelSetter =
+doConnect me connectFn modelSetter =
   let ui = myUi me
   in connectFn $ \newValue -> doUiGo ui $ void $ modifyGameInfo $ modelSetter newValue
 
@@ -370,22 +378,23 @@ update me = do
     goateeLineEditSetText (edit me) $ extractStringlike $ getter info
 
   -- Update the "main time" spinner.
-  goateeSpinButtonSetValue (myMainTimeSpin me) $ fromMaybe 0 $
+  goateeSpinBoxSetValue (myMainTimeSpin me) $ fromMaybe 0 $
     gameInfoBasicTimeSeconds info
-  labelSetText (myMainTimeLabel me) $ maybe "" renderSeconds $
+  QLabel.setText (myMainTimeLabel me) $ maybe "" renderSeconds $
     gameInfoBasicTimeSeconds info
 
-  -- Update the game result entry.
+  -- Update the game result field.
   let gameResultEdit = myGameResultEdit me
-  displayGameResult <- get (myGameResultDisplayCheck me) toggleButtonActive
-  widgetSetSensitive (goateeLineEditWidget gameResultEdit) displayGameResult
+  displayGameResult <- QAbstractButton.isChecked $ myGameResultDisplayCheck me
+  QWidget.setEnabled (goateeLineEditWidget gameResultEdit) displayGameResult
   goateeLineEditSetText gameResultEdit $
     if displayGameResult
     then extractStringlike $ gameInfoResult info
     else "(hidden)"
 
   -- Update the game comment TextView.
-  myGameCommentTextViewSetter me $ maybe "" fromText $ gameInfoGameComment info
+  QTextEdit.setPlainText (myGameCommentTextEdit me) $
+    maybe "" fromText $ gameInfoGameComment info
 
 extractStringlike :: Stringlike a => Maybe a -> String
 extractStringlike = maybe "" sgfToString

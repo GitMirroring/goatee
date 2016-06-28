@@ -31,19 +31,12 @@ import Game.Goatee.Lib.Monad (
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
 import Game.Goatee.Ui.Qt.Latch
-import Graphics.UI.Gtk (
-  AttrOp ((:=)),
-  HBox,
-  RadioButton,
-  containerAdd,
-  get,
-  hBoxNew,
-  on,
-  radioButtonNewWithLabel, radioButtonNewWithLabelFromWidget,
-  set,
-  toggleButtonActive, toggled,
-  toWidget,
-  )
+import Graphics.UI.Qtah.Signal (connect_)
+import qualified Graphics.UI.Qtah.Widgets.QAbstractButton as QAbstractButton
+import qualified Graphics.UI.Qtah.Widgets.QBoxLayout as QBoxLayout
+import qualified Graphics.UI.Qtah.Widgets.QHBoxLayout as QHBoxLayout
+import qualified Graphics.UI.Qtah.Widgets.QRadioButton as QRadioButton
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 
 -- | A 'UiTool' that toggles assigned stones in rectangles on the board.
 data AssignStoneTool ui = AssignStoneTool
@@ -56,10 +49,10 @@ data AssignStoneTool ui = AssignStoneTool
 
 -- | Widgets that are shared between 'AssignStone' instances for a common panel.
 data Widgets = Widgets
-  { myBox :: HBox
-  , myBlackButton :: RadioButton
-  , myWhiteButton :: RadioButton
-  , myEmptyButton :: RadioButton
+  { myWidget :: QWidget.QWidget
+  , myBlackButton :: QRadioButton.QRadioButton
+  , myWhiteButton :: QRadioButton.QRadioButton
+  , myEmptyButton :: QRadioButton.QRadioButton
   , myViewUpdateLatch :: Latch
     -- ^ This latch should be held on whenever updating the radio buttons above.
   }
@@ -76,11 +69,11 @@ instance UiCtrl go ui => UiView go ui (AssignStoneTool ui) where
 instance UiCtrl go ui => UiTool go ui (AssignStoneTool ui) where
   toolState = myToolState
 
-  toolPanelWidget = Just . toWidget . myBox . myWidgets
+  toolPanelWidget = Just . myWidget . myWidgets
 
   toolOnActivating me = do
     let latch = myViewUpdateLatch $ myWidgets me
-    withLatchOn latch $ set (myRadioButton me) [toggleButtonActive := True]
+    withLatchOn latch $ QAbstractButton.setChecked (myRadioButton me) True
 
   toolGobanClickComplete me (Just from) (Just to) = do
     stoneToAssign <- oppositeOfAssignmentAtPoint me from
@@ -134,21 +127,22 @@ create ui stone existingTool toolState = do
 -- within to activate different tools.
 createWidgets :: UiCtrl go ui => ui -> IO Widgets
 createWidgets ui = do
-  box <- hBoxNew True 0
-  blackButton <- radioButtonNewWithLabel "Black"
-  whiteButton <- radioButtonNewWithLabelFromWidget blackButton "White"
-  emptyButton <- radioButtonNewWithLabelFromWidget blackButton "Empty"
+  widget <- QWidget.new
+  box <- QHBoxLayout.new
+  QWidget.setLayout widget box
+  blackButton <- QRadioButton.newWithText "Black"
+  whiteButton <- QRadioButton.newWithText "White"
+  emptyButton <- QRadioButton.newWithText "Empty"
   latch <- newLatch
   forM_ [ (blackButton, ToolAssignBlack)
         , (whiteButton, ToolAssignWhite)
         , (emptyButton, ToolAssignEmpty)
         ] $ \(button, toolType) -> do
-    containerAdd box button
-    on button toggled $ do
-      active <- get button toggleButtonActive
-      when active $ whenLatchOff latch $ setTool ui toolType
+    QBoxLayout.addWidget box button
+    connect_ button QAbstractButton.toggledSignal $ \checked ->
+      when checked $ whenLatchOff latch $ setTool ui toolType
   return Widgets
-    { myBox = box
+    { myWidget = widget
     , myBlackButton = blackButton
     , myWhiteButton = whiteButton
     , myEmptyButton = emptyButton
@@ -157,7 +151,7 @@ createWidgets ui = do
 
 -- | Picks the 'RadioButton' corresponding to an 'AssignStoneTool' from the
 -- tool's 'Widgets'.
-myRadioButton :: AssignStoneTool ui -> RadioButton
+myRadioButton :: AssignStoneTool ui -> QRadioButton.QRadioButton
 myRadioButton me =
   (case myStone me of
     Just Black -> myBlackButton

@@ -18,9 +18,12 @@
 {-# LANGUAGE CPP #-}
 
 -- | General GTK utilities that don't exist in the Gtk2Hs.
+--
+-- TODO Remove this module; these GTK+ helpers shouldn't be needed for Qt.
 module Game.Goatee.Ui.Qt.Utils (
-  onEntryChange,
-  textViewConfigure
+  spinBoxGetValueAsBigfloat,
+  --onEntryChange,
+  --textViewConfigure
   ) where
 
 #if !MIN_VERSION_base(4,8,0)
@@ -29,29 +32,29 @@ import Control.Applicative ((<$>))
 import Control.Monad (void, when)
 import qualified Game.Goatee.Common.Bigfloat as BF
 import Game.Goatee.Ui.Qt.Latch
-import Graphics.UI.Gtk (
-  AttrOp ((:=)),
-  EditableClass,
-  EntryClass,
-  SpinButtonClass,
-  TextViewClass,
-  bufferChanged,
-  editableChanged,
-  entryGetText,
-  get,
-  on,
-  set,
-  spinButtonGetValue,
-  textBufferText,
-  textViewBuffer,
-  )
+import Graphics.UI.Qtah.Signal (connect_)
+import qualified Graphics.UI.Qtah.Widgets.QDoubleSpinBox as QDoubleSpinBox
+import qualified Graphics.UI.Qtah.Widgets.QTextEdit as QTextEdit
 
--- | Registers a handler to be called when the value contained in the entry's
--- buffer changes.  The handler is called with the new value.
-onEntryChange :: (EditableClass self, EntryClass self)
-              => self
-              -> (String -> IO ())
-              -> IO ()
-onEntryChange entry handler =
-  void $ on entry editableChanged runHandler
-  where runHandler = entryGetText entry >>= handler
+-- | Retrieves the current value of a spin box as a 'BF.Bigfloat' that's
+-- rounded to the number of digits the spin box is configured for.
+spinBoxGetValueAsBigfloat :: QDoubleSpinBox.QDoubleSpinBox -> IO BF.Bigfloat
+spinBoxGetValueAsBigfloat = fmap BF.fromDouble . QDoubleSpinBox.value
+
+-- TODO(Qt) REMOVEME
+---- | Registers a handler to be called when the value contained in the entry's
+---- buffer changes.  The handler is called with the new value.
+--onEntryChange :: QTextEdit.QTextEditPtr this
+--              => this
+--              -> (String -> IO ())
+--              -> IO ()
+--onEntryChange textEdit onViewChange = do
+--  latch <- newLatch
+--  connect_ buffer QTextEdit.textChanged $ whenLatchOff latch $
+--    QTextEdit.toPlainText textEdit >>= onViewChange
+--  void $ on entry editableChanged runHandler
+--  let setValue value = do
+--        oldValue <- QTextEdit.toPlainText textEdit
+--        when (value /= oldValue) $ do
+--          withLatchOn latch $ QTextEdit.setPlainText textEdit value
+--          

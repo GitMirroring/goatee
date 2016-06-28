@@ -32,24 +32,31 @@ import Control.Applicative ((<$>))
 import Control.Monad (forM, forM_, join, liftM)
 import Control.Monad.Trans (liftIO)
 import qualified Data.Foldable as F
+import Data.Functor (void)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (intersperse)
+import qualified Data.Map as Map
 import Data.Maybe (catMaybes, fromMaybe)
 import Game.Goatee.Ui.Qt.Common
 import qualified Game.Goatee.Ui.Qt.Actions as Actions
 import Game.Goatee.Ui.Qt.Actions (Actions)
 import qualified Game.Goatee.Ui.Qt.GamePropertiesPanel as GamePropertiesPanel
 import Game.Goatee.Ui.Qt.GamePropertiesPanel (GamePropertiesPanel)
-import qualified Game.Goatee.Ui.Qt.Goban as Goban
-import Game.Goatee.Ui.Qt.Goban (Goban)
+-- TODO(Qt) import qualified Game.Goatee.Ui.Qt.Goban as Goban
+-- TODO(Qt) import Game.Goatee.Ui.Qt.Goban (Goban)
 import qualified Game.Goatee.Ui.Qt.InfoLine as InfoLine
 import Game.Goatee.Ui.Qt.InfoLine (InfoLine)
-import qualified Game.Goatee.Ui.Qt.NodePropertiesPanel as NodePropertiesPanel
-import Game.Goatee.Ui.Qt.NodePropertiesPanel (NodePropertiesPanel)
+-- TODO(Qt) import qualified Game.Goatee.Ui.Qt.NodePropertiesPanel as NodePropertiesPanel
+-- TODO(Qt) import Game.Goatee.Ui.Qt.NodePropertiesPanel (NodePropertiesPanel)
 import qualified Game.Goatee.Ui.Qt.PlayPanel as PlayPanel
 import Game.Goatee.Ui.Qt.PlayPanel (PlayPanel)
-import qualified Graphics.UI.Qtah.Widgets.QCloseEvent as QCloseEvent
-import qualified Graphics.UI.Qtah.Widgets.QKeyEvent as QKeyEvent
+import qualified Graphics.UI.Qtah.Core.QObject as QObject
+import qualified Graphics.UI.Qtah.Core.Types as Qt
+import Graphics.UI.Qtah.Event (onEvent)
+import qualified Graphics.UI.Qtah.Gui.QCloseEvent as QCloseEvent
+import qualified Graphics.UI.Qtah.Gui.QKeyEvent as QKeyEvent
+import qualified Graphics.UI.Qtah.Widgets.QAction as QAction
+import qualified Graphics.UI.Qtah.Widgets.QLayout as QLayout
 import qualified Graphics.UI.Qtah.Widgets.QMainWindow as QMainWindow
 import qualified Graphics.UI.Qtah.Widgets.QMenu as QMenu
 import qualified Graphics.UI.Qtah.Widgets.QMenuBar as QMenuBar
@@ -63,10 +70,10 @@ data MainWindow ui = MainWindow
   , myWindow :: QMainWindow.QMainWindow
   , myActions :: Actions ui
   , myInfoLine :: InfoLine ui
-  , myGoban :: Goban ui
+  -- TODO(Qt) , myGoban :: Goban ui
   , myPlayPanel :: PlayPanel ui
   , myGamePropertiesPanel :: GamePropertiesPanel ui
-  , myNodePropertiesPanel :: NodePropertiesPanel ui
+  -- TODO(Qt) , myNodePropertiesPanel :: NodePropertiesPanel ui
   , myDirtyChangedHandler :: IORef (Maybe Registration)
   , myFilePathChangedHandler :: IORef (Maybe Registration)
   }
@@ -85,7 +92,7 @@ create ui = do
   QMainWindow.setMenuBar window menuBar
 
   menuFile <- QMenuBar.addNewMenu menuBar "&File"
-  menuFileNew <- QMenu.addNewMenu "&New file"
+  menuFileNew <- QMenu.addNewMenu menuFile "&New file"
   addActionsToMenu menuFileNew actions
     [ Actions.myFileNew9Action
     , Actions.myFileNew13Action
@@ -116,11 +123,11 @@ create ui = do
     [ Actions.myGamePassAction
     ]
 
-  menuGameVariations <- QMenuBar.addNewMenu "&Variations"
+  menuGameVariations <- QMenu.addNewMenu menuGame "&Variations"
 
   QMenu.addAction menuGameVariations $ Actions.myGameVariationsChildAction actions
   QMenu.addAction menuGameVariations $ Actions.myGameVariationsCurrentAction actions
-  QMenu.addSeparator
+  QMenu.addSeparator menuGameVariations
   QMenu.addAction menuGameVariations $ Actions.myGameVariationsBoardMarkupOnAction actions
   QMenu.addAction menuGameVariations $ Actions.myGameVariationsBoardMarkupOffAction actions
 
@@ -131,7 +138,7 @@ create ui = do
   --boxPackStart boardBox toolbar PackNatural 0
   --toolbarSetStyle toolbar ToolbarText
 
-  let addToolSeparator = QMenu.addSeparator toolMenu
+  let addToolSeparator = void $ QMenu.addSeparator menuTool
       addTool (AnyTool tool) = do
         let action =
               fromMaybe (error $ "No action for tool with type: " ++ show (toolType tool)) $
@@ -162,7 +169,7 @@ create ui = do
     ]
 
   infoLine <- InfoLine.create ui
-  QLayout.addWidget box $ InfoInfoLine.myWidget infoLine
+  QLayout.addWidget box $ InfoLine.myWidget infoLine
 
   splitter <- QSplitter.new
   QLayout.addWidget box splitter
@@ -170,18 +177,19 @@ create ui = do
   -- TODO Set the splitter's initial position.
   --panedSetPosition hPaned 400 -- (truncate (fromIntegral hPanedMax * 0.8))
 
-  goban <- Goban.create ui
-  QSplitter.addWidget splitter $ Goban.myWidget goban
+  -- TODO(Qt) goban <- Goban.create ui
+  -- TODO(Qt) QSplitter.addWidget splitter $ Goban.myWidget goban
+  QSplitter.addWidget splitter =<< QWidget.new  -- TODO(Qt) Add the goban instead.
 
   controlsTabs <- QTabWidget.new
   QSplitter.addWidget splitter controlsTabs
 
   playPanel <- PlayPanel.create ui
   gamePropertiesPanel <- GamePropertiesPanel.create ui
-  nodePropertiesPanel <- NodePropertiesPanel.create ui
+  -- TODO(Qt) nodePropertiesPanel <- NodePropertiesPanel.create ui
   QTabWidget.addTab controlsTabs (PlayPanel.myWidget playPanel) "Play"
   QTabWidget.addTab controlsTabs (GamePropertiesPanel.myWidget gamePropertiesPanel) "Game"
-  QTabWidget.addTab controlsTabs (NodePropertiesPanel.myWidget nodePropertiesPanel) "Properties"
+  -- TODO(Qt) QTabWidget.addTab controlsTabs (NodePropertiesPanel.myWidget nodePropertiesPanel) "Properties"
 
   dirtyChangedHandler <- newIORef Nothing
   filePathChangedHandler <- newIORef Nothing
@@ -190,32 +198,32 @@ create ui = do
                       , myWindow = window
                       , myActions = actions
                       , myInfoLine = infoLine
-                      , myGoban = goban
+                      -- TODO(Qt) , myGoban = goban
                       , myPlayPanel = playPanel
                       , myGamePropertiesPanel = gamePropertiesPanel
-                      , myNodePropertiesPanel = nodePropertiesPanel
+                      -- TODO(Qt) , myNodePropertiesPanel = nodePropertiesPanel
                       , myDirtyChangedHandler = dirtyChangedHandler
                       , myFilePathChangedHandler = filePathChangedHandler
                       }
 
   initialize me
 
-  on window $ \keyEvent -> do
+  onEvent window $ \(keyEvent :: QKeyEvent.QKeyEvent) -> do
     key <- QKeyEvent.key keyEvent
     mods <- QKeyEvent.modifiers keyEvent
     case undefined of
       -- Escape key with no modifiers: focus the goban.
       -- TODO Use a symbolic constant.
-      _ | key == 0x01000000 && mods == 0 -> do
-        QWidget.setFocus $ Goban.myWidget goban
+      _ | key == 0x01000000 && Qt.fromQtKeyboardModifiers mods == 0 -> do
+        -- TODO(Qt) QWidget.setFocus $ Goban.myWidget goban
         return True
       _ -> return False
 
-  on window $ \(_ :: QCloseEvent) -> do
+  onEvent window $ \(_ :: QCloseEvent.QCloseEvent) -> do
     fileClose ui
     return True
 
-  QWidget.setFocus $ Goban.myWidget goban
+  -- TODO(Qt) QWidget.setFocus $ Goban.myWidget goban
 
   return me
 
@@ -233,10 +241,10 @@ destroy :: UiCtrl go ui => MainWindow ui -> IO ()
 destroy me = do
   Actions.destroy $ myActions me
   InfoLine.destroy $ myInfoLine me
-  Goban.destroy $ myGoban me
+  -- TODO(Qt) Goban.destroy $ myGoban me
   PlayPanel.destroy $ myPlayPanel me
   GamePropertiesPanel.destroy $ myGamePropertiesPanel me
-  NodePropertiesPanel.destroy $ myNodePropertiesPanel me
+  -- TODO(Qt) NodePropertiesPanel.destroy $ myNodePropertiesPanel me
 
   let ui = myUi me
   F.mapM_ (unregisterDirtyChangedHandler ui) =<< readIORef (myDirtyChangedHandler me)

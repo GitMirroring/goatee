@@ -48,9 +48,11 @@ import Game.Goatee.Lib.Property
 import Game.Goatee.Lib.Tree
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
-import Game.Goatee.Ui.Qt.Utils
-import Graphics.UI.Qtah.Event (onEvent, unregister)
+-- TODO(Qt) import Game.Goatee.Ui.Qt.Utils
+import qualified Graphics.UI.Qtah.Event as Event
 import qualified Graphics.UI.Qtah.Gui.QShowEvent as QShowEvent
+import Graphics.UI.Qtah.Signal (connect_)
+import qualified Graphics.UI.Qtah.Widgets.QAbstractButton as QAbstractButton
 import qualified Graphics.UI.Qtah.Widgets.QBoxLayout as QBoxLayout
 import qualified Graphics.UI.Qtah.Widgets.QHBoxLayout as QHBoxLayout
 import qualified Graphics.UI.Qtah.Widgets.QPushButton as QPushButton
@@ -62,7 +64,7 @@ import Prelude hiding (mapM_)
 data PlayPanel ui = PlayPanel
   { myUi :: ui
   , myState :: ViewState
-  , myWidget :: Widget
+  , myWidget :: QWidget.QWidget
   , myComment :: QTextEdit.QTextEdit
   , myModesChangedHandler :: IORef (Maybe Registration)
   }
@@ -75,25 +77,28 @@ instance UiCtrl go ui => UiView go ui (PlayPanel ui) where
 
 create :: UiCtrl go ui => ui -> IO (PlayPanel ui)
 create ui = do
+  widget <- QWidget.new
   box <- QVBoxLayout.new
+  QWidget.setLayout widget box
 
   navBox <- QHBoxLayout.new
-  boxPackStart box navBox PackNatural 0
+  QBoxLayout.addLayout box navBox
   startButton <- QPushButton.newWithText "<<"
   prevButton <- QPushButton.newWithText "<"
   nextButton <- QPushButton.newWithText ">"
   endButton <- QPushButton.newWithText ">>"
   mapM_ (\b -> QBoxLayout.addWidgetWithStretch navBox b 1)
     [startButton, prevButton, nextButton, endButton]
-  on startButton QAbstractButton.clickedSignal $ \_ -> doUiGo ui goToRoot
-  on prevButton QAbstractButton.clickedSignal $ \_ -> doUiGo ui $ void goUp
-  on nextButton QAbstractButton.clickedSignal $ \_ -> doUiGo ui $ void $ goDown 0
-  on endButton QAbstractButton.clickedSignal $ \_ -> doUiGo ui $ whileM (goDown 0) $ return ()
+  let onClick b f = connect_ b QAbstractButton.clickedSignal $ \_ -> f
+  onClick startButton $ doUiGo ui goToRoot
+  onClick prevButton $ doUiGo ui $ void goUp
+  onClick nextButton $ doUiGo ui $ void $ goDown 0
+  onClick endButton $ doUiGo ui $ whileM (goDown 0) $ return ()
 
   -- Add the widgets of all of the tools.  Deduplicate the widgets so those that
   -- are shared between tools only get added once; GTK+ doesn't like having a
   -- widget added multiple times.
-  -- TODO Check that this deduplication works with Qtah.
+  -- TODO(Qt) Check that this deduplication works with Qtah.
   toolWidgets <- fmap catMaybes $
                  forM [minBound..] $
                  fmap (\(AnyTool tool) -> toolPanelWidget tool) .
@@ -101,13 +106,13 @@ create ui = do
   forM_ (Set.toList $ Set.fromList toolWidgets) $ \widget ->
     QBoxLayout.addWidget box widget
 
-  -- TODO Check that scrollbars appear as QTextEdit promises they will.
+  -- TODO(Qt) Check that scrollbars appear as QTextEdit promises they will.
   comment <- QTextEdit.new
-  QTextEdit.setLineWrapMode comment QTextEdit.LineWrapMode_WidgetWidth
-  QAbstractBox.addWidgetWithStretch box commentScroll 1
+  QTextEdit.setLineWrapMode comment QTextEdit.QTextEditLineWrapMode_WidgetWidth
+  QBoxLayout.addWidgetWithStretch box comment 1
 
-  on comment QTextEdit.textChanged $ do
-    newText <- QTextEdit.text comment
+  connect_ comment QTextEdit.textChangedSignal $ do
+    newText <- QTextEdit.toPlainText comment
     doUiGo ui $ modifyPropertyString propertyC $ const newText
 
   state <- viewStateNew
@@ -116,20 +121,22 @@ create ui = do
   let me = PlayPanel
         { myUi = ui
         , myState = state
-        , myWidget = QWidget.cast box
+        , myWidget = widget
         , myComment = comment
         , myModesChangedHandler = modesChangedHandler
         }
 
   -- After the panel is shown, we only want the tool widget for the active tool
   -- to be visible.
-  -- TODO Is QShowEvent a suitable substitute for GTK+'s afterShow?
+  -- TODO(Qt) Is QShowEvent a suitable substitute for GTK+'s afterShow?
   initEventVar <- newEmptyMVar
-  putMVar initEventVar $ fmap Just $ onEvent (myWidget me) $ \(_ :: QShowEvent) -> do
-    updateVisibleToolWidget me
-    modifyMVar_ initEventVar $ \maybeRegistration ->
-      mapM_ unregister maybeRegistration
-      return Nothing
+  putMVar initEventVar =<<
+    (fmap Just $ Event.onEvent (myWidget me) $ \(_ :: QShowEvent.QShowEvent) -> do
+       updateVisibleToolWidget me
+       modifyMVar_ initEventVar $ \maybeRegistration -> do
+         mapM_ Event.unregister maybeRegistration
+         return Nothing
+       return False)
 
   initialize me
   return me
