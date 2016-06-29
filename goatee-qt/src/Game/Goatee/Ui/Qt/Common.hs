@@ -191,10 +191,15 @@ class MonadUiGo go => UiCtrl go ui | ui -> go where
   -- | Returns the owners of the currently registered 'ModesChangedHandler's.
   registeredModesChangedHandlers :: ui -> IO [String]
 
-  -- | Returns the top-level window for the game's main window.  The string is
-  -- an identifier for the caller, used in the error message when there is no
-  -- main window available yet.
-  getMainWindow :: String -> ui -> IO QMainWindow.QMainWindow
+  -- | Returns the top-level window for the game.  This may only be called after
+  -- 'provideQMainWindow' has been called.  The string is an identifier for the
+  -- caller, used in the error message when 'provideQMainWindow' has not been
+  -- called yet.
+  getQMainWindow :: String -> ui -> IO QMainWindow.QMainWindow
+
+  -- | Sets the value to be returned from 'getQMainWindow'.  This may only be
+  -- called once per controller.
+  provideQMainWindow :: ui -> QMainWindow.QMainWindow -> IO ()
 
   openBoard :: Maybe ui -> Maybe FilePath -> Node -> IO ui
 
@@ -219,7 +224,7 @@ class MonadUiGo go => UiCtrl go ui | ui -> go where
       Right collection -> case collectionTrees collection of
         [root] -> Right <$> openBoard ui (Just file) root
         root0:_:_ -> do
-          parent <- maybe (return nullptr) (getMainWindow "openFile") ui
+          parent <- maybe (return nullptr) (getQMainWindow "openFile") ui
           QMessageBox.warning
             parent
             "Game load warning"

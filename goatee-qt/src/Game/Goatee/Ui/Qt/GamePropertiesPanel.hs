@@ -26,7 +26,6 @@ module Game.Goatee.Ui.Qt.GamePropertiesPanel (
 
 import Control.Arrow (first)
 import Control.Monad (forM_, void, when)
-import Control.Monad.Trans (liftIO)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
 import qualified Game.Goatee.Common.Bigfloat as BF
@@ -34,7 +33,6 @@ import Game.Goatee.Lib.Board
 import Game.Goatee.Lib.Monad hiding (on)
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
--- TODO(Qt) REMOVEME import Game.Goatee.Ui.Qt.Utils
 import Game.Goatee.Ui.Qt.Widget
 import Graphics.UI.Qtah.Event (onEvent)
 import qualified Graphics.UI.Qtah.Gui.QFocusEvent as QFocusEvent
@@ -47,7 +45,6 @@ import qualified Graphics.UI.Qtah.Widgets.QFrame as QFrame
 import qualified Graphics.UI.Qtah.Widgets.QGridLayout as QGridLayout
 import qualified Graphics.UI.Qtah.Widgets.QHBoxLayout as QHBoxLayout
 import qualified Graphics.UI.Qtah.Widgets.QLabel as QLabel
-import qualified Graphics.UI.Qtah.Widgets.QLineEdit as QLineEdit
 import qualified Graphics.UI.Qtah.Widgets.QScrollArea as QScrollArea
 import qualified Graphics.UI.Qtah.Widgets.QTextEdit as QTextEdit
 import qualified Graphics.UI.Qtah.Widgets.QVBoxLayout as QVBoxLayout
@@ -105,12 +102,11 @@ instance UiCtrl go ui => UiView go ui (GamePropertiesPanel ui) where
 
 create :: UiCtrl go ui => ui -> IO (GamePropertiesPanel ui)
 create ui = do
-  let rows = 27
-      cols = 2
   scroll <- QScrollArea.new
   scrollContents <- QWidget.new
   box <- QVBoxLayout.new
   grid <- QGridLayout.new
+  QScrollArea.setWidgetResizable scroll True
   QScrollArea.setWidget scroll scrollContents
   QWidget.setLayout scrollContents box
   QBoxLayout.addLayout box grid
@@ -189,11 +185,6 @@ create ui = do
   -- TODO(Qt) With Qt>=5.2, set placeholder text.
   QBoxLayout.addWidgetWithStretch box gameCommentTextEdit 1
 
-  addedRowCount <- readIORef nextRowRef
-  when (addedRowCount /= rows) $ fail $
-    "GamePropertiesPanel: Table expected " ++ show rows ++ " rows, got " ++
-    show addedRowCount ++ "."
-
   state <- viewStateNew
 
   let me = GamePropertiesPanel
@@ -255,6 +246,11 @@ initialize me = do
     info { gameInfoWhiteTeamName = x }
 
   connectEdit me (myRulesetEdit me) gameInfoRuleset $ \x info -> info { gameInfoRuleset = x }
+  connect_ (goateeSpinBoxWidget $ myMainTimeSpin me) QDoubleSpinBox.valueChangedDoubleSignal $ \_ ->
+    setMainTimeLabel me =<< goateeSpinBoxGetValue (myMainTimeSpin me)
+  -- Do a first-time initialization on the label as well, since this wouldn't
+  -- happen otherwise:
+  setMainTimeLabel me =<< goateeSpinBoxGetValue (myMainTimeSpin me)
   doConnect me (goateeSpinBoxOnSpinned $ myMainTimeSpin me) $ \x info ->
     info { gameInfoBasicTimeSeconds = if x == 0 then Nothing else Just x }
   connectEdit me (myOvertimeEdit me) gameInfoOvertime $ \x info -> info { gameInfoOvertime = x }
@@ -378,10 +374,8 @@ update me = do
     goateeLineEditSetText (edit me) $ extractStringlike $ getter info
 
   -- Update the "main time" spinner.
-  goateeSpinBoxSetValue (myMainTimeSpin me) $ fromMaybe 0 $
-    gameInfoBasicTimeSeconds info
-  QLabel.setText (myMainTimeLabel me) $ maybe "" renderSeconds $
-    gameInfoBasicTimeSeconds info
+  let mainTime = fromMaybe 0 $ gameInfoBasicTimeSeconds info
+  goateeSpinBoxSetValue (myMainTimeSpin me) mainTime
 
   -- Update the game result field.
   let gameResultEdit = myGameResultEdit me
@@ -393,8 +387,16 @@ update me = do
     else "(hidden)"
 
   -- Update the game comment TextView.
-  QTextEdit.setPlainText (myGameCommentTextEdit me) $
-    maybe "" fromText $ gameInfoGameComment info
+  let newComment = maybe "" fromText $ gameInfoGameComment info
+  oldComment <- QTextEdit.toPlainText $ myGameCommentTextEdit me
+  when (newComment /= oldComment) $
+    QTextEdit.setPlainText (myGameCommentTextEdit me) newComment
+
+-- | Updates the contents of the label for the main game time, pretty-printing a
+-- given number of seconds.
+setMainTimeLabel :: UiCtrl go ui => GamePropertiesPanel ui -> BF.Bigfloat -> IO ()
+setMainTimeLabel me seconds =
+  QLabel.setText (myMainTimeLabel me) $ renderSeconds seconds
 
 extractStringlike :: Stringlike a => Maybe a -> String
 extractStringlike = maybe "" sgfToString

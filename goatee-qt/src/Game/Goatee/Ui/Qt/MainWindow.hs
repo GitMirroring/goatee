@@ -30,7 +30,6 @@ module Game.Goatee.Ui.Qt.MainWindow (
 import Control.Applicative ((<$>))
 #endif
 import Control.Monad (forM, forM_, join, liftM)
-import Control.Monad.Trans (liftIO)
 import qualified Data.Foldable as F
 import Data.Functor (void)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
@@ -56,7 +55,7 @@ import Graphics.UI.Qtah.Event (onEvent)
 import qualified Graphics.UI.Qtah.Gui.QCloseEvent as QCloseEvent
 import qualified Graphics.UI.Qtah.Gui.QKeyEvent as QKeyEvent
 import qualified Graphics.UI.Qtah.Widgets.QAction as QAction
-import qualified Graphics.UI.Qtah.Widgets.QLayout as QLayout
+import qualified Graphics.UI.Qtah.Widgets.QBoxLayout as QBoxLayout
 import qualified Graphics.UI.Qtah.Widgets.QMainWindow as QMainWindow
 import qualified Graphics.UI.Qtah.Widgets.QMenu as QMenu
 import qualified Graphics.UI.Qtah.Widgets.QMenuBar as QMenuBar
@@ -82,11 +81,14 @@ create :: UiCtrl go ui => ui -> IO (MainWindow ui)
 create ui = do
   window <- QMainWindow.new
   QWidget.resizeRaw window 640 480
+  provideQMainWindow ui window
 
   actions <- Actions.create ui
 
+  widget <- QWidget.new
   box <- QVBoxLayout.new
-  QWidget.setLayout window box
+  QWidget.setLayout widget box
+  QMainWindow.setCentralWidget window widget
 
   menuBar <- QMenuBar.new
   QMainWindow.setMenuBar window menuBar
@@ -169,10 +171,11 @@ create ui = do
     ]
 
   infoLine <- InfoLine.create ui
-  QLayout.addWidget box $ InfoLine.myWidget infoLine
+  QBoxLayout.addWidgetWithStretchAndAlignment box (InfoLine.myWidget infoLine) 0
+    Qt.QtAlignmentFlag_AlignHCenter
 
   splitter <- QSplitter.new
-  QLayout.addWidget box splitter
+  QBoxLayout.addWidgetWithStretch box splitter 1
 
   -- TODO Set the splitter's initial position.
   --panedSetPosition hPaned 400 -- (truncate (fromIntegral hPanedMax * 0.8))

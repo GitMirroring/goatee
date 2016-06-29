@@ -29,11 +29,11 @@ module Game.Goatee.Ui.Qt.InfoLine (
 #if !MIN_VERSION_base(4,8,0)
 import Control.Applicative ((<$>))
 #endif
-import Data.Maybe (fromMaybe)
 import Game.Goatee.Lib.Board
 import Game.Goatee.Lib.Monad
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
+import qualified Graphics.UI.Qtah.Core.QString as QString
 import qualified Graphics.UI.Qtah.Core.Types as Qt
 import qualified Graphics.UI.Qtah.Widgets.QLabel as QLabel
 import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
@@ -81,20 +81,24 @@ destroy = viewDestroy
 
 update :: UiCtrl go ui => InfoLine ui -> IO ()
 update me =
-  QLabel.setText (myLabel me) . generateMarkup =<< readCursor (myUi me)
+  QLabel.setText (myLabel me) =<< generateMarkup =<< readCursor (myUi me)
 
-generateMarkup :: Cursor -> String
-generateMarkup cursor =
+generateMarkup :: Cursor -> IO String
+generateMarkup cursor = do
   let board = cursorBoard cursor
-      gameInfoMsg = fromMaybe "" $ do
-        let info = boardGameInfo board
-        black <- sgfToString <$> gameInfoBlackName info
-        white <- sgfToString <$> gameInfoWhiteName info
-        let renderRank = maybe "" (\x -> " (" ++ sgfToString x ++ ")")
-            blackRank = renderRank $ gameInfoBlackRank info
-            whiteRank = renderRank $ gameInfoWhiteRank info
-        return $ white ++ whiteRank ++ " vs. " ++ black ++ blackRank ++ "\n"
-      siblingMsg = case cursorParent cursor of
+
+  gameInfoMsg <- maybe (return "")
+                       (\s -> do s' <- QString.toHtmlEscaped s
+                                 return $ s' ++ "<br>") $ do
+    let info = boardGameInfo board
+    black <- sgfToString <$> gameInfoBlackName info
+    white <- sgfToString <$> gameInfoWhiteName info
+    let renderRank = maybe "" (\x -> " (" ++ sgfToString x ++ ")")
+        blackRank = renderRank $ gameInfoBlackRank info
+        whiteRank = renderRank $ gameInfoWhiteRank info
+    return $ white ++ whiteRank ++ " vs. " ++ black ++ blackRank ++ "\n"
+
+  let siblingMsg = case cursorParent cursor of
         Nothing -> "Start of game."
         Just parent ->
           let parentChildCount = cursorChildCount parent
@@ -107,8 +111,10 @@ generateMarkup cursor =
                       0 -> "End of variation."
                       1 -> ""
                       _ -> "<b>" ++ show childCount ++ " variations from here.</b>"
-  in gameInfoMsg ++ "Move " ++ show (boardMoveNumber board) ++ ", " ++
-     show (boardPlayerTurn board) ++ " to play.  Captures: B+" ++
-     show (boardBlackCaptures board) ++ ", W+" ++ show (boardWhiteCaptures board)
-     ++ ".\n" ++ siblingMsg ++
-     (if siblingMsg /= [] && childrenMsg /= [] then "  " else "") ++ childrenMsg
+
+  return $
+    gameInfoMsg ++ "Move " ++ show (boardMoveNumber board) ++ ", " ++
+    show (boardPlayerTurn board) ++ " to play.  Captures: B+" ++
+    show (boardBlackCaptures board) ++ ", W+" ++ show (boardWhiteCaptures board)
+    ++ ".<br>" ++ siblingMsg ++
+    (if siblingMsg /= [] && childrenMsg /= [] then "  " else "") ++ childrenMsg

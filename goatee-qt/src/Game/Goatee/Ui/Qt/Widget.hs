@@ -17,10 +17,8 @@
 
 {-# LANGUAGE CPP #-}
 
--- | Provides wrappers around regular GTK+ widgets, adding support for assigning
+-- | Provides wrappers around regular Qt widgets, adding support for assigning
 -- to widget values without firing signal handlers.
---
--- TODO Hopefully I can remove this with the port to Qt?
 module Game.Goatee.Ui.Qt.Widget (
   -- * LineEdit
   GoateeLineEdit, goateeLineEditWidget, goateeLineEditNew,
@@ -34,7 +32,6 @@ module Game.Goatee.Ui.Qt.Widget (
 #if !MIN_VERSION_base(4,8,0)
 import Control.Applicative ((<$>), (<*>))
 #endif
-import Control.Monad (void)
 import qualified Game.Goatee.Common.Bigfloat as BF
 import Game.Goatee.Ui.Qt.Latch
 import Graphics.UI.Qtah.Signal (connect_)

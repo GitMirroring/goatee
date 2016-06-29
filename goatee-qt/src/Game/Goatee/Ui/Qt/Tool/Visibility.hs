@@ -212,7 +212,7 @@ showHelp ui nounPlural = do
           ".  If there is an ancestor node with " ++ show ModeAssigned ++ " then you can click " ++
           "<b>Copy</b> to copy those values to the current node."
         ]
-  window <- getMainWindow "Visibility.showHelp" ui
+  window <- getQMainWindow "Visibility.showHelp" ui
   -- TODO(Qt) Does the HTML work?  In Qt4 and Qt5?
   QMessageBox.information
     window

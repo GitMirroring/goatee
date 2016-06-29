@@ -67,7 +67,6 @@ import Game.Goatee.Lib.Property
 import Game.Goatee.Lib.Types
 import qualified Graphics.UI.Qtah.Gui.QDoubleValidator as QDoubleValidator
 import Graphics.UI.Qtah.Signal (connect_)
-import qualified Graphics.UI.Qtah.Widgets.QAbstractSlider as QAbstractSlider
 import qualified Graphics.UI.Qtah.Widgets.QAction as QAction
 import qualified Graphics.UI.Qtah.Widgets.QActionGroup as QActionGroup
 import qualified Graphics.UI.Qtah.Widgets.QBoxLayout as QBoxLayout
@@ -80,7 +79,6 @@ import qualified Graphics.UI.Qtah.Widgets.QPushButton as QPushButton
 import qualified Graphics.UI.Qtah.Widgets.QSpinBox as QSpinBox
 import qualified Graphics.UI.Qtah.Widgets.QVBoxLayout as QVBoxLayout
 import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
-import System.Glib (stringToGlib)
 
 data Actions ui = Actions
   { myUi :: ui
@@ -122,9 +120,8 @@ instance UiCtrl go ui => UiView go ui (Actions ui) where
 create :: UiCtrl go ui => ui -> IO (Actions ui)
 create ui = do
   let toolTypes = enumFrom minBound
-  modes <- readModes ui
 
-  owner <- getMainWindow "Actions.create" ui
+  owner <- getQMainWindow "Actions.create" ui
 
   -- File actions.
   fileNew9Action <- QAction.newWithText "New &9x9 board" owner
@@ -189,11 +186,9 @@ create ui = do
       QGridLayout.addWidget controlsBox komiLabel 3 0
       QGridLayout.addWidget controlsBox komiEdit 3 1
 
-      okButton <-
-        QDialogButtonBox.addStandardButton buttonBox
+      okButton <- QDialogButtonBox.addStandardButton buttonBox
         QDialogButtonBox.QDialogButtonBoxStandardButton_Ok
-      cancelButton <-
-        QDialogButtonBox.addStandardButton buttonBox
+      QDialogButtonBox.addStandardButton buttonBox
         QDialogButtonBox.QDialogButtonBoxStandardButton_Cancel
       QPushButton.setDefault okButton True
 
@@ -430,3 +425,6 @@ updateToolActions me = do
   toolType <- uiToolType <$> readModes ui
   case Map.lookup toolType $ myToolActionMap me of
     Just toolAction -> QAction.setChecked toolAction True
+    Nothing ->
+      fail $ concat
+      ["updateToolActions: Couldn't find an action for tool ", show toolType, "."]

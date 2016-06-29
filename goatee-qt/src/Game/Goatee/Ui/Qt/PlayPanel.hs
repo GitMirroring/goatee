@@ -48,7 +48,6 @@ import Game.Goatee.Lib.Property
 import Game.Goatee.Lib.Tree
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
--- TODO(Qt) import Game.Goatee.Ui.Qt.Utils
 import qualified Graphics.UI.Qtah.Event as Event
 import qualified Graphics.UI.Qtah.Gui.QShowEvent as QShowEvent
 import Graphics.UI.Qtah.Signal (connect_)
@@ -164,8 +163,11 @@ destroy me = do
 update :: UiCtrl go ui => PlayPanel ui -> IO ()
 update me = do
   cursor <- readCursor (myUi me)
-  QTextEdit.setText (myComment me) $
-    maybe "" fromText $ findPropertyValue propertyC $ cursorNode cursor
+
+  let comment = myComment me
+      newComment = maybe "" fromText $ findPropertyValue propertyC $ cursorNode cursor
+  oldComment <- QTextEdit.toPlainText comment
+  when (newComment /= oldComment) $ QTextEdit.setPlainText comment newComment
 
 -- | Updates the visibility of all tool widgets, hiding all widgets of inactive
 -- tools and showing the widget of the active tool.

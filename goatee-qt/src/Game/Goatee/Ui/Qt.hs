@@ -30,7 +30,7 @@ module Game.Goatee.Ui.Qt (
 import Control.Applicative ((<$>), Applicative)
 #endif
 import Control.Concurrent.MVar (MVar, newMVar, takeMVar, readMVar, putMVar, modifyMVar, modifyMVar_)
-import Control.Exception (IOException, catch, finally)
+import Control.Exception (IOException, catch)
 import Control.Monad (forM_, join, liftM, unless, void, when)
 import Control.Monad.State (MonadState, State, runState, get, put, modify)
 import Data.Bits ((.|.))
@@ -41,7 +41,7 @@ import Data.IORef (IORef, modifyIORef, newIORef, readIORef, writeIORef)
 import Data.List (intercalate)
 import qualified Data.Map as Map
 import Data.Map (Map)
-import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Data.Set as Set
 import Data.Set (Set)
 import Data.Unique (Unique, newUnique)
@@ -67,11 +67,11 @@ import qualified Graphics.UI.Qtah.Core.QString as QString
 import qualified Graphics.UI.Qtah.Gui.QClipboard as QClipboard
 import qualified Graphics.UI.Qtah.Widgets.QApplication as QApplication
 import qualified Graphics.UI.Qtah.Widgets.QFileDialog as QFileDialog
+import qualified Graphics.UI.Qtah.Widgets.QMainWindow as QMainWindow
 import qualified Graphics.UI.Qtah.Widgets.QMessageBox as QMessageBox
 import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 import qualified Paths_goatee_qt as Paths
 import System.Directory (doesFileExist)
-import System.Glib (glibToString)
 import System.IO (hPutStrLn, stderr)
 
 {-# ANN module "HLint: ignore Reduce duplication" #-}
@@ -148,6 +148,7 @@ data UiCtrlImpl go = UiCtrlImpl
   , uiCursor :: MVar Cursor
 
   , uiMainWindow :: IORef (Maybe (MainWindow (UiCtrlImpl go)))
+  , uiQMainWindow :: MVar (Maybe QMainWindow.QMainWindow)
   , uiViews :: IORef (Map ViewId AnyView)
 
     -- Go monad action-related properties:
@@ -213,7 +214,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
     if not valid
       then do
         putMVar (uiCursor ui) cursor
-        window <- getMainWindow "UiCtrlImpl.playAt" ui
+        window <- getQMainWindow "UiCtrlImpl.playAt" ui
         void $ QMessageBox.critical window "Error" "Illegal move."
       else case cursorChildPlayingAt move cursor of
         Just child -> do
@@ -318,7 +319,17 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
   registeredModesChangedHandlers =
     liftM (map modesChangedHandlerOwner . Map.elems) . readIORef . uiModesChangedHandlers
 
-  getMainWindow caller ui = fmap MainWindow.myWindow $ getMainWindow' caller ui
+  getQMainWindow caller ui = do
+    windowMaybe <- readMVar $ uiQMainWindow ui
+    case windowMaybe of
+      Just window -> return window
+      Nothing -> fail $ concat
+                 ["getQMainWindow: No window available; requested by ", caller, "."]
+
+  provideQMainWindow ui window =
+    modifyMVar_ (uiQMainWindow ui) $ \oldWindow -> case oldWindow of
+      Nothing -> return $ Just window
+      Just _ -> fail "provideQMainWindow: Called multiple times."
 
   openBoard maybeUi maybePath rootNode = do
     ctrlId <- fmap CtrlId newUnique
@@ -329,6 +340,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
     modesVar <- newIORef defaultUiModes
     cursorVar <- newMVar $ rootCursor rootNode
     mainWindowRef <- newIORef Nothing
+    qMainWindowRef <- newMVar Nothing
     views <- newIORef Map.empty
     goRegistrationsByView <- newIORef Map.empty
     goRegistrationsByEvent <- newIORef Map.empty
@@ -345,6 +357,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
                         , uiModes = modesVar
                         , uiCursor = cursorVar
                         , uiMainWindow = mainWindowRef
+                        , uiQMainWindow = qMainWindowRef
                         , uiViews = views
                         , uiGoRegistrationsByView = goRegistrationsByView
                         , uiGoRegistrationsByEvent = goRegistrationsByEvent
@@ -393,7 +406,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
         case runRender $
              renderCollection Collection { collectionTrees = [cursorNode $ cursorRoot cursor] } of
           Left message -> do
-            window <- getMainWindow "UiCtrlImpl.fileSave" ui
+            window <- getQMainWindow "UiCtrlImpl.fileSave" ui
             QMessageBox.critical window "Error" $ "Error serializing game tree:\n\n" ++ message
             return False
           Right sgf -> do
@@ -409,11 +422,13 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
             fileFiltersForSgf
             (nullptr :: QString.QString)
             (0 :: Int)
-    confirm <- confirmSaveIfAlreadyExists ui path
-    if confirm
-      then do setFilePath ui $ Just path
-              fileSave ui
-      else return False
+    if null path
+      then return False
+      else do confirm <- confirmSaveIfAlreadyExists ui path
+              if confirm
+                then do setFilePath ui $ Just path
+                        fileSave ui
+                else return False
 
   fileClose ui = do
     close <- confirmFileClose ui
@@ -421,7 +436,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
     return close
 
   fileCloseSilently ui = do
-    MainWindow.destroy =<< getMainWindow' "UiCtrlImpl.fileCloseSilently" ui
+    MainWindow.destroy =<< getMainWindow "UiCtrlImpl.fileCloseSilently" ui
     fmap Map.elems (readIORef $ uiTools ui) >>= mapM_ (\(AnyTool tool) -> toolDestroy tool)
     writeIORef (uiTools ui) Map.empty
 
@@ -469,7 +484,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
       case parseSubtree rootInfo text of
         Left error -> do
           let (textBeginning, textRest) = splitAt 500 text
-          window <- getMainWindow "UiCtrlImpl.editPasteNode" ui
+          window <- getQMainWindow "UiCtrlImpl.editPasteNode" ui
           void $ QMessageBox.critical window "Error" $
             "Unable to parse the clipboard as an SGF game tree.\n\nError: " ++
             error ++ "\n\nInput:\n" ++ textBeginning ++
@@ -478,7 +493,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
 
   helpKeyBindings ui = do
     let message =
-          intercalate "\n"
+          intercalate "<br>"
           [ "Pressing <b>Esc</b> focuses the board.  When the board is focused, the following " ++
             "keys are available:"
           , ""
@@ -491,7 +506,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
           , "<b>Page Up:</b> Go up the tree 10 steps."
           , "<b>Page Down:</b> Go down the tree 10 steps."
           ]
-    window <- getMainWindow "UiCtrlImpl.helpKeyBindings" ui
+    window <- getQMainWindow "UiCtrlImpl.helpKeyBindings" ui
     void $ QMessageBox.information window "Key bindings" message
 
   helpAbout _ = do
@@ -624,8 +639,8 @@ fireModesChangedHandlers ui oldModes newModes = do
 
 -- | Retrieves the 'MainWindow' owned by the controller.  It is an error to call
 -- this before the main window has been set up.
-getMainWindow' :: String -> UiCtrlImpl go -> IO (MainWindow (UiCtrlImpl go))
-getMainWindow' caller ui =
+getMainWindow :: String -> UiCtrlImpl go -> IO (MainWindow (UiCtrlImpl go))
+getMainWindow caller ui =
   join $
   fmap (maybe (fail $ concat ["getMainWindow: No window available; requested by ", caller, "."])
               return) $
@@ -639,7 +654,7 @@ confirmSaveIfAlreadyExists :: UiCtrl go ui => ui -> FilePath -> IO Bool
 confirmSaveIfAlreadyExists ui path = do
   exists <- doesFileExist path
   if exists
-    then do window <- getMainWindow "confirmSaveIfAlreadyExists" ui
+    then do window <- getQMainWindow "confirmSaveIfAlreadyExists" ui
             response <- QMessageBox.question window "Save game" $
                         path ++ " already exists.  Overwrite?"
             return $ response == QMessageBox.QMessageBoxStandardButton_Yes
@@ -655,7 +670,7 @@ confirmFileClose ui = do
   if dirty
     then do filePath <- getFilePath ui
             fileName <- getFileName ui
-            window <- getMainWindow "confirmFileClose" ui
+            window <- getQMainWindow "confirmFileClose" ui
             response <- QMessageBox.questionWithButtons
                         window
                         "Close game"
@@ -682,8 +697,8 @@ editCopyNode' ui = do
       QClipboard.setText clipboard sgf
       return True
     Left error -> do
-      window <- getMainWindow "editCopyNode'" ui
-      QMessageBox.critical (nullptr :: QWidget.QWidget) "Error" $
+      window <- getQMainWindow "editCopyNode'" ui
+      QMessageBox.critical window "Error" $
         "Error rendering node for copy:\n\n" ++ error
       return False
 
