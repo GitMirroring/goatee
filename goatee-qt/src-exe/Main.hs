@@ -18,19 +18,19 @@
 module Main (main) where
 
 import Control.Monad (void)
+import Foreign.Hoppy.Runtime (withScopedPtr)
 import Game.Goatee.Ui.Qt
 import qualified Graphics.UI.Qtah.Core.QCoreApplication as QCoreApplication
 import qualified Graphics.UI.Qtah.Widgets.QApplication as QApplication
 import System.Environment (getArgs)
 
 main :: IO ()
-main = do
-  app <- QApplication.new =<< getArgs
-  args <- QCoreApplication.arguments app
+main = withScopedPtr (QApplication.new =<< getArgs) $ \_ -> do
+  args <- QCoreApplication.arguments
   if null args
     then void (startNewBoard Nothing :: IO StdUiCtrlImpl)
     else do result <- startFile $ head args :: IO (Either String StdUiCtrlImpl)
             case result of
               Left msg -> print msg
               _ -> return ()
-  QCoreApplication.exec app
+  QCoreApplication.exec

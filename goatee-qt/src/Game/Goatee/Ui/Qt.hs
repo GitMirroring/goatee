@@ -102,7 +102,7 @@ appStateUnregister appState ui = do
   ctrls' <- modifyMVar (appControllers appState) $ \ctrls ->
     let ctrls' = Map.delete (uiCtrlId ui) ctrls
     in return (ctrls', ctrls')
-  when (Map.null ctrls') $ QCoreApplication.getInstance >>= QCoreApplication.quit
+  when (Map.null ctrls') $ QCoreApplication.quit
 
 data DirtyChangedHandlerRecord = DirtyChangedHandlerRecord
   { dirtyChangedHandlerOwner :: String
