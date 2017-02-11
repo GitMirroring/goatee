@@ -119,8 +119,8 @@ create ui = do
       addSeparator = do
         row <- nextRow
         separator <- QFrame.new
-        QFrame.setFrameShape separator QFrame.QFrameShape_HLine
-        QFrame.setFrameShadow separator QFrame.QFrameShadow_Sunken
+        QFrame.setFrameShape separator QFrame.HLine
+        QFrame.setFrameShadow separator QFrame.Sunken
         QWidget.setMinimumHeight separator 2
         QGridLayout.addWidgetWithSpan grid separator row 0 1 2
       addWidget :: QWidget.QWidgetPtr widget => String -> widget -> IO widget

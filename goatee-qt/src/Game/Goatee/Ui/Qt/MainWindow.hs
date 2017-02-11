@@ -172,7 +172,7 @@ create ui = do
 
   infoLine <- InfoLine.create ui
   QBoxLayout.addWidgetWithStretchAndAlignment box (InfoLine.myWidget infoLine) 0
-    Qt.QtAlignmentFlag_AlignHCenter
+    Qt.AlignHCenter
 
   splitter <- QSplitter.new
   QBoxLayout.addWidgetWithStretch box splitter 1

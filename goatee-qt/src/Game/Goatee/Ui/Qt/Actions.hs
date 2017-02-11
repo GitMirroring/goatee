@@ -186,10 +186,8 @@ create ui = do
       QGridLayout.addWidget controlsBox komiLabel 3 0
       QGridLayout.addWidget controlsBox komiEdit 3 1
 
-      okButton <- QDialogButtonBox.addStandardButton buttonBox
-        QDialogButtonBox.QDialogButtonBoxStandardButton_Ok
-      QDialogButtonBox.addStandardButton buttonBox
-        QDialogButtonBox.QDialogButtonBoxStandardButton_Cancel
+      okButton <- QDialogButtonBox.addStandardButton buttonBox QDialogButtonBox.Ok
+      QDialogButtonBox.addStandardButton buttonBox QDialogButtonBox.Cancel
       QPushButton.setDefault okButton True
 
       QSpinBox.setValue widthSpin boardSizeDefault
@@ -201,7 +199,7 @@ create ui = do
       handicap <- QSpinBox.value handicapSpin
       -- TODO Don't just 'read' here.
       komi <- BF.fromDouble . read <$> QLineEdit.text komiEdit
-      when (response == fromEnum QDialog.QDialogDialogCode_Accepted) $ do
+      when (response == fromEnum QDialog.Accepted) $ do
         ui' <- openNewBoard (Just ui) (Just (width, height))
         when (komi /= 0) $ doUiGo ui' $ putProperty $ KM komi
         when (handicap > 0) $ do

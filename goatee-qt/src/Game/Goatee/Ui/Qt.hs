@@ -657,7 +657,7 @@ confirmSaveIfAlreadyExists ui path = do
     then do window <- getQMainWindow "confirmSaveIfAlreadyExists" ui
             response <- QMessageBox.question window "Save game" $
                         path ++ " already exists.  Overwrite?"
-            return $ response == QMessageBox.QMessageBoxStandardButton_Yes
+            return $ response == QMessageBox.Yes
     else return True
 
 -- | Should be called before destroying the main window.  Checks the dirty
@@ -675,13 +675,11 @@ confirmFileClose ui = do
                         window
                         "Close game"
                         (fileName ++ " has unsaved changes.  Save before closing?")
-                        (QMessageBox.qMessageBoxStandardButtons_Yes .|.
-                         QMessageBox.qMessageBoxStandardButtons_No .|.
-                         QMessageBox.qMessageBoxStandardButtons_Cancel)
-                        QMessageBox.QMessageBoxStandardButton_Cancel
+                        (QMessageBox.yes .|. QMessageBox.no .|. QMessageBox.cancel)
+                        QMessageBox.Cancel
             case response of
-              QMessageBox.QMessageBoxStandardButton_Yes -> fileSave ui
-              QMessageBox.QMessageBoxStandardButton_No -> return True
+              QMessageBox.Yes -> fileSave ui
+              QMessageBox.No -> return True
               _ -> return False
     else return True
 

@@ -54,7 +54,7 @@ instance UiCtrl go ui => UiView go ui (InfoLine ui) where
 create :: UiCtrl go ui => ui -> IO (InfoLine ui)
 create ui = do
   label <- QLabel.new
-  QLabel.setTextFormat label Qt.QtTextFormat_RichText
+  QLabel.setTextFormat label Qt.RichText
   state <- viewStateNew
 
   let me = InfoLine { myUi = ui

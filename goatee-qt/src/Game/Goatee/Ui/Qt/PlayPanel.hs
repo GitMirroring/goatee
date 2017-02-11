@@ -107,7 +107,7 @@ create ui = do
 
   -- TODO(Qt) Check that scrollbars appear as QTextEdit promises they will.
   comment <- QTextEdit.new
-  QTextEdit.setLineWrapMode comment QTextEdit.QTextEditLineWrapMode_WidgetWidth
+  QTextEdit.setLineWrapMode comment QTextEdit.WidgetWidth
   QBoxLayout.addWidgetWithStretch box comment 1
 
   connect_ comment QTextEdit.textChangedSignal $ do
