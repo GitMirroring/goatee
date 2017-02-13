@@ -16,24 +16,24 @@
 # along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
 { mkDerivation, base, cairo, containers, directory, filepath
-, goatee, gtk, HUnit, lib, mtl, parsec, stdenv
+, goatee, qtah, HUnit, lib, mtl, parsec, stdenv
 
 , enableSplitObjs ? null
 , forceParallelBuilding ? false
 }:
 mkDerivation ({
-  pname = "goatee-gtk";
+  pname = "goatee-qt";
   version = "0.3.1";
   src = ./.;
   isLibrary = true;
   isExecutable = true;
   libraryHaskellDepends = [
-    base cairo containers directory filepath goatee gtk mtl parsec
+    base cairo containers directory filepath goatee mtl parsec qtah
   ];
-  executableHaskellDepends = [ base gtk ];
+  executableHaskellDepends = [ base qtah ];
   testHaskellDepends = [ base HUnit ];
   homepage = "http://khumba.net/projects/goatee";
-  description = "A monadic take on a 2,500-year-old board game - GTK+ UI";
+  description = "A monadic take on a 2,500-year-old board game - Qt UI";
   license = stdenv.lib.licenses.agpl3;
 
   preConfigure =
