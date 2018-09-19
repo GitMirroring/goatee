@@ -124,19 +124,19 @@ create ui = do
   owner <- getQMainWindow "Actions.create" ui
 
   -- File actions.
-  fileNew9Action <- QAction.newWithText "New &9x9 board" owner
+  fileNew9Action <- QAction.newWithTextAndParent "New &9x9 board" owner
   connect_ fileNew9Action QAction.triggeredSignal $ \_ ->
     void $ openNewBoard (Just ui) (Just (9, 9))
 
-  fileNew13Action <- QAction.newWithText "New 1&3x13 board" owner
+  fileNew13Action <- QAction.newWithTextAndParent "New 1&3x13 board" owner
   connect_ fileNew13Action QAction.triggeredSignal $ \_ ->
     void $ openNewBoard (Just ui) (Just (13, 13))
 
-  fileNew19Action <- QAction.newWithText "New &19x19 board" owner
+  fileNew19Action <- QAction.newWithTextAndParent "New &19x19 board" owner
   connect_ fileNew19Action QAction.triggeredSignal $ \_ ->
     void $ openNewBoard (Just ui) (Just (19, 19))
 
-  fileNewCustomAction <- QAction.newWithText "New &custom board..." owner
+  fileNewCustomAction <- QAction.newWithTextAndParent "New &custom board..." owner
   connect_ fileNewCustomAction QAction.triggeredSignal $ \_ ->
     withScopedPtr QDialog.new $ \dialog -> do
       QWidget.setWindowTitle dialog "New custom board"
@@ -216,33 +216,33 @@ create ui = do
               putProperty $ PL White
             setDirty ui' False
 
-  fileOpenAction <- QAction.newWithText "&Open file..." owner
+  fileOpenAction <- QAction.newWithTextAndParent "&Open file..." owner
   connect_ fileOpenAction QAction.triggeredSignal $ const $ fileOpen ui
 
-  fileSaveAction <- QAction.newWithText "&Save file" owner
+  fileSaveAction <- QAction.newWithTextAndParent "&Save file" owner
   connect_ fileSaveAction QAction.triggeredSignal $ const $ void $ fileSave ui
 
-  fileSaveAsAction <- QAction.newWithText "Sa&ve file as..." owner
+  fileSaveAsAction <- QAction.newWithTextAndParent "Sa&ve file as..." owner
   connect_ fileSaveAsAction QAction.triggeredSignal $ const $ void $ fileSaveAs ui
 
-  fileCloseAction <- QAction.newWithText "&Close" owner
+  fileCloseAction <- QAction.newWithTextAndParent "&Close" owner
   connect_ fileCloseAction QAction.triggeredSignal $ const $ void $ fileClose ui
 
-  fileQuitAction <- QAction.newWithText "&Quit" owner
+  fileQuitAction <- QAction.newWithTextAndParent "&Quit" owner
   connect_ fileQuitAction QAction.triggeredSignal $ const $ void $ fileQuit ui
 
   -- Edit actions.
-  editCutNodeAction <- QAction.newWithText "Cut current node" owner
+  editCutNodeAction <- QAction.newWithTextAndParent "Cut current node" owner
   connect_ editCutNodeAction QAction.triggeredSignal $ const $ editCutNode ui
 
-  editCopyNodeAction <- QAction.newWithText "Copy current node" owner
+  editCopyNodeAction <- QAction.newWithTextAndParent "Copy current node" owner
   connect_ editCopyNodeAction QAction.triggeredSignal $ const $ editCopyNode ui
 
-  editPasteNodeAction <- QAction.newWithText "Paste node as child" owner
+  editPasteNodeAction <- QAction.newWithTextAndParent "Paste node as child" owner
   connect_ editPasteNodeAction QAction.triggeredSignal $ const $ editPasteNode ui
 
   -- Game actions.
-  gamePassAction <- QAction.newWithText "&Pass" owner
+  gamePassAction <- QAction.newWithTextAndParent "&Pass" owner
   connect_ gamePassAction QAction.triggeredSignal $ const $ playAt ui Nothing
 
   gameVariationsWhichActionGroup <- QActionGroup.new owner
@@ -286,7 +286,7 @@ create ui = do
     return (toolType, toolAction)
 
   -- View actions.
-  viewHighlightCurrentMovesAction <- QAction.newWithText "Highlight &current moves" owner
+  viewHighlightCurrentMovesAction <- QAction.newWithTextAndParent "Highlight &current moves" owner
   QAction.setCheckable viewHighlightCurrentMovesAction True
   connect_ viewHighlightCurrentMovesAction QAction.toggledSignal $ \checked ->
     modifyModes ui $ \modes -> return modes { uiHighlightCurrentMovesMode = checked }
@@ -314,10 +314,10 @@ create ui = do
     return modes { uiViewStonesMode = ViewStonesBlindMode }
 
   -- Help actions.
-  helpKeyBindingsAction <- QAction.newWithText "&Key bindings" owner
+  helpKeyBindingsAction <- QAction.newWithTextAndParent "&Key bindings" owner
   connect_ helpKeyBindingsAction QAction.triggeredSignal $ const $ helpKeyBindings ui
 
-  helpAboutAction <- QAction.newWithText "&About" owner
+  helpAboutAction <- QAction.newWithTextAndParent "&About" owner
   connect_ helpAboutAction QAction.triggeredSignal $ const $ helpAbout ui
 
   -- TODO Don't need this now?

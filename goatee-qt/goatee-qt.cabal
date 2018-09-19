@@ -31,13 +31,13 @@ library
     build-depends:
         base >= 4 && < 5,
         containers >= 0.4 && < 0.6,
-        directory >= 1.1 && < 1.3,
+        directory >= 1.1 && < 1.4,
         filepath >= 1.3 && < 1.5,
         goatee >= 0.3 && < 0.4,
         hoppy-runtime >= 0.3 && < 0.4,
         mtl >= 2.1 && < 2.3,
         parsec >= 3.1 && < 3.2,
-        qtah >= 0.2 && < 0.3
+        qtah >= 0.4 && < 0.5
     exposed-modules:
         Game.Goatee.Ui.Qt
         Game.Goatee.Ui.Qt.Common
@@ -53,7 +53,8 @@ library
         ViewPatterns
     other-extensions:
         CPP
-    ghc-options: -W -fwarn-incomplete-patterns
+    -- TODO(Qt) This should have -fwarn-unused-do-bind.
+    ghc-options: -W -fwarn-incomplete-patterns -dynamic
     hs-source-dirs: src
     other-modules:
         Game.Goatee.Ui.Qt.Actions
@@ -80,8 +81,8 @@ executable goatee-qt
         base >= 4 && < 5,
         goatee-qt,
         hoppy-runtime >= 0.3 && < 0.4,
-        qtah >= 0.2 && < 0.3
-    ghc-options: -W -fwarn-incomplete-patterns -fwarn-unused-do-bind
+        qtah >= 0.4 && < 0.5
+    ghc-options: -W -fwarn-incomplete-patterns -fwarn-unused-do-bind -dynamic
     hs-source-dirs: src-exe
     main-is: Main.hs
 
@@ -90,7 +91,7 @@ test-suite test-goatee-qt
     build-depends:
         base >= 4 && < 5,
         goatee-qt,
-        HUnit >= 1.2 && < 1.4
+        HUnit >= 1.2 && < 1.7
     ghc-options: -W -fwarn-incomplete-patterns -fwarn-unused-do-bind
     hs-source-dirs: tests
     main-is: Test.hs
