@@ -26,7 +26,24 @@ module Game.Goatee.Lib.Monad (
   evalGoT, evalGo,
   execGoT, execGo,
   Step (..),
-  NodeDeleteResult (..),
+  -- * Errors
+  GoError (..),
+  NavigationError (..),
+  PopPositionError (..),
+  DropPositionError (..),
+  ModifyPropertyError (..),
+  ModifyGameInfoError (..),
+  NodeDeleteError (..),
+  -- * Throwing monadic actions
+  goUpOrThrow,
+  goDownOrThrow,
+  goLeftOrThrow,
+  goRightOrThrow,
+  popPositionOrThrow,
+  dropPositionOrThrow,
+  modifyPropertyOrThrow,
+  modifyGameInfoOrThrow,
+  deleteChildAtOrThrow,
   -- * Event handling
   Event, AnyEvent (..), eventName, fire, eventHandlerFromAction,
   -- * Events
@@ -45,6 +62,7 @@ import Control.Applicative ((<$>), Applicative ((<*>), pure))
 import Control.Arrow (second)
 #endif
 import Control.Monad ((<=<), ap, forM, forM_, liftM, msum, unless, when)
+import Control.Monad.Except (MonadError, catchError, throwError)
 import Control.Monad.Identity (Identity, runIdentity)
 import qualified Control.Monad.State as State
 import Control.Monad.State (MonadState, StateT, get, put)
@@ -188,12 +206,14 @@ class (Functor go, Applicative go, Monad go) => MonadGo go where
   pushPosition :: go ()
 
   -- | Returns to the last position pushed onto the internal position stack via
-  -- 'pushPosition'.  This action must be balanced by a 'pushPosition'.
-  popPosition :: go ()
+  -- 'pushPosition', if there is one.  Returns a code indicating the result of
+  -- the action.
+  popPosition :: go (Either PopPositionError ())
 
   -- | Drops the last position pushed onto the internal stack by 'pushPosition'
-  -- off of the stack.  This action must be balanced by a 'pushPosition'.
-  dropPosition :: go ()
+  -- off of the stack, if there is one.  Returns a code indicating the result of
+  -- the action.
+  dropPosition :: go (Either DropPositionError ())
 
   -- | Returns the set of properties on the current node.
   getProperties :: go [Property]
@@ -216,7 +236,14 @@ class (Functor go, Applicative go, Monad go) => MonadGo go where
   -- the same name, if one exists.  Fires 'propertiesModifiedEvent' if the
   -- property has changed.
   putProperty :: Property -> go ()
-  putProperty property = modifyProperty property $ const $ Just property
+  putProperty property = do
+    result <- modifyProperty property $ const $ Just property
+    case result of
+      Right () -> return ()
+      Left (ModifyPropertyCannotChangeType old new) ->
+        error $ "MonadGo.putProperty: " ++
+        "Internal error, should not have attempted to change property type " ++
+        "(old '" ++ old ++ "', new '" ++ new ++ "')."
 
   -- | Deletes a property from the current node, if it's set, and fires
   -- 'propertiesModifiedEvent'.
@@ -230,14 +257,30 @@ class (Functor go, Applicative go, Monad go) => MonadGo go where
   -- >    deleteProperty $ PL White
   -- >    getPropertyValue propertyPL
   deleteProperty :: Descriptor d => d -> go ()
-  deleteProperty descriptor = modifyProperty descriptor $ const Nothing
+  deleteProperty descriptor = do
+    result <- modifyProperty descriptor $ const Nothing
+    case result of
+      Right () -> return ()
+      Left (ModifyPropertyCannotChangeType old new) ->
+        error $ "MonadGo.deleteProperty: " ++
+        "Internal error, should not have attempted to change property type " ++
+        "(old '" ++ old ++ "', new '" ++ new ++ "')."
 
   -- | Calls the given function to modify the state of the given property
   -- (descriptor) on the current node.  'Nothing' represents the property not
   -- existing on the node, and a 'Just' marks the property's presence.  Fires
   -- 'propertiesModifiedEvent' if the property changed.  This function does not
   -- do any validation to check that the resulting tree state is valid.
-  modifyProperty :: Descriptor d => d -> (Maybe Property -> Maybe Property) -> go ()
+  --
+  -- The given function is not allowed to change the property into a different
+  -- property.  Instead, the old property should be removed and the new property
+  -- should be inserted separately.  If the function does this,
+  -- 'ModifyPropertyCannotChangeType' is returned and no modification takes
+  -- place.
+  modifyProperty :: Descriptor d
+                 => d
+                 -> (Maybe Property -> Maybe Property)
+                 -> go (Either ModifyPropertyError ())
 
   -- | Calls the given function to modify the state of the given valued property
   -- (descriptor) on the current node.  'Nothing' represents the property not
@@ -246,8 +289,13 @@ class (Functor go, Applicative go, Monad go) => MonadGo go where
   -- changed.  This function does not do any validation to check that the
   -- resulting tree state is valid.
   modifyPropertyValue :: ValuedDescriptor v d => d -> (Maybe v -> Maybe v) -> go ()
-  modifyPropertyValue descriptor fn = modifyProperty descriptor $ \old ->
-    propertyBuilder descriptor <$> fn (propertyValue descriptor <$> old)
+  modifyPropertyValue descriptor fn = modifyProperty descriptor modify >>= \case
+    Right () -> return ()
+    Left (ModifyPropertyCannotChangeType old new) ->
+      error $ "MonadGo.modifyPropertyValue: Internal error, attempted to change " ++
+      "property type (old '" ++ old ++ "', new '" ++ new ++ "')."
+    where modify old =
+            propertyBuilder descriptor <$> fn (propertyValue descriptor <$> old)
 
   -- | Mutates the string-valued property attached to the current node according
   -- to the given function.  The input string will be empty if the current node
@@ -299,8 +347,13 @@ class (Functor go, Applicative go, Monad go) => MonadGo go where
   -- | Mutates the game info for the current path, returning the new info.  If
   -- the current node or one of its ancestors has game info properties, then
   -- that node is modified.  Otherwise, properties are inserted on the root
-  -- node.
-  modifyGameInfo :: (GameInfo -> GameInfo) -> go GameInfo
+  -- node.  The return value on success is @(oldGameInfo, newGameInfo)@.
+  --
+  -- The given function is not allowed to modify the 'RootInfo' within the
+  -- 'GameInfo'.  If this happens, an error code is returned and no
+  -- modifications are made.
+  modifyGameInfo :: (GameInfo -> GameInfo)
+                 -> go (Either ModifyGameInfoError (GameInfo, GameInfo))
 
   -- | Sets the game's 'VariationMode' via the 'ST' property on the root node,
   -- then fires a 'variationModeChangedEvent' if the variation mode has changed.
@@ -375,7 +428,7 @@ class (Functor go, Applicative go, Monad go) => MonadGo go where
                                 buildCoordList coords]
                              }
           ok <- goDown =<< subtract 1 . length . cursorChildren <$> getCursor
-          unless ok $ fail "GoT.modifyAssignedStones: Failed to move to new child."
+          unless ok $ error "GoT.modifyAssignedStones: Failed to move to new child."
       else do
         -- Get a map from getAllAssignedStones: Map Coord (Maybe Color)
         allAssignedStones <- getAllAssignedStones
@@ -438,14 +491,14 @@ class (Functor go, Applicative go, Monad go) => MonadGo go where
 
   -- | Adds a child node to the current node at the given index, shifting all
   -- existing children at and after the index to the right.  The index must be
-  -- in the range @[0, numberOfChildren]@.  Fires a 'childAddedEvent' after the
-  -- child is added.
+  -- in the range @[0, numberOfChildren]@; if it is not, it will be capped to
+  -- this range.  Fires a 'childAddedEvent' after the child is added.
   addChildAt :: Int -> Node -> go ()
 
   -- | Tries to remove the child node at the given index below the current node.
   -- Returns a status code indicating whether the deletion succeeded, or why
   -- not.
-  deleteChildAt :: Int -> go NodeDeleteResult
+  deleteChildAt :: Int -> go (Either NodeDeleteError ())
 
   -- | Registers a new event handler for a given event type.
   on :: Event go h -> h -> go ()
@@ -456,15 +509,126 @@ class (Functor go, Applicative go, Monad go) => MonadGo go where
   on0 :: Event go h -> go () -> go ()
   on0 event handler = on event $ eventHandlerFromAction event handler
 
--- | The result of deleting a node.
-data NodeDeleteResult =
-  NodeDeleteOk
-  -- ^ The node was deleted successfully.
-  | NodeDeleteBadIndex
-    -- ^ The node couldn't be deleted, because an invalid index was given.
+-- | All of the types of errors that 'MonadGo' functions can return.
+data GoError =
+  GoNavigationError NavigationError
+  | GoPopPositionError PopPositionError
+  | GoDropPositionError DropPositionError
+  | GoModifyPropertyError ModifyPropertyError
+  | GoModifyGameInfoError ModifyGameInfoError
+  | GoNodeDeleteError NodeDeleteError
+  deriving (Eq, Show)
+
+-- | Errors from attempting to navigate.  Thrown by 'goUpOrThrow',
+-- 'goDownOrThrow', 'goLeftOrThrow', 'goRightOrThrow'.
+data NavigationError =
+  NavigationCouldNotMove
+  -- ^ Could not make the requested motion.
+  deriving (Eq, Show)
+
+-- | Errors from 'popPosition'.
+data PopPositionError =
+  PopPositionStackEmpty
+  -- ^ There is no previous position to return to.  No action was taken.
+  | PopPositionCannotRetraceSteps
+    -- ^ The previous position could not be returned to, because the game tree
+    -- has been modified.  The current position in the game tree is where motion
+    -- reached when it could go no further.  This is probably not useful, and
+    -- computation should be abandoned.
+  deriving (Eq, Show)
+
+-- | Errors from 'dropPosition'.
+data DropPositionError =
+  DropPositionStackEmpty
+  -- ^ There is no previous position to drop.  No action was taken.
+  deriving (Eq, Show)
+
+-- | Errors from 'modifyProperty'.
+data ModifyPropertyError =
+  ModifyPropertyCannotChangeType String String
+  -- ^ The function attempted to change the property into another property;
+  -- this is not allowed.  No change was made.  The two strings are renderings
+  -- of the old and new property, respectively.
+  deriving (Eq, Show)
+
+-- | Errors from 'modifyGameInfo'.
+data ModifyGameInfoError =
+  ModifyGameInfoCannotModifyRootInfo GameInfo GameInfo
+  -- ^ The function illegally attempted to modify 'RootInfo' properties within
+  -- the 'GameInfo'.  The old and attempted new records are returned,
+  -- respectfully.  No changes were committed to the game info.
+  deriving (Eq, Show)
+
+-- | Errors from calling 'deleteChildAt'.
+data NodeDeleteError =
+  NodeDeleteBadIndex
+  -- ^ The node couldn't be deleted, because an invalid index was given.
   | NodeDeleteOnPathStack
     -- ^ The node couldn't be deleted, because it is on the path stack.
-  deriving (Bounded, Enum, Eq, Show)
+  deriving (Eq, Show)
+
+-- | Like 'goUp', but throws 'NavigationCouldNotMove' if at the root of the
+-- tree.
+goUpOrThrow :: (MonadGo m, MonadError GoError m) => m ()
+goUpOrThrow = goUp >>= \case
+  True -> return ()
+  False -> throwError $ GoNavigationError NavigationCouldNotMove
+
+-- | Like 'goDown', but throws 'NavigationCouldNotMove' if the requested child
+-- does not exist.
+goDownOrThrow :: (MonadGo m, MonadError GoError m) => Int -> m ()
+goDownOrThrow index = goDown index >>= \case
+  True -> return ()
+  False -> throwError $ GoNavigationError NavigationCouldNotMove
+
+-- | Like 'goLeft', but throws 'NavigationCouldNotMove' if there is no left
+-- sibling to move to.
+goLeftOrThrow :: (MonadGo m, MonadError GoError m) => m ()
+goLeftOrThrow = goLeft >>= \case
+  True -> return ()
+  False -> throwError $ GoNavigationError NavigationCouldNotMove
+
+-- | Like 'goRight', but throws 'NavigationCouldNotMove' if there is no right
+-- sibling to move to.
+goRightOrThrow :: (MonadGo m, MonadError GoError m) => m ()
+goRightOrThrow = goRight >>= \case
+  True -> return ()
+  False -> throwError $ GoNavigationError NavigationCouldNotMove
+
+-- | Same as 'popPosition', but throws errors rather than returning them.
+popPositionOrThrow :: (MonadGo m, MonadError GoError m) => m ()
+popPositionOrThrow =
+  popPosition >>=
+  either (throwError . GoPopPositionError) return
+
+-- | Same as 'dropPosition', but throws errors rather than returning them.
+dropPositionOrThrow :: (MonadGo m, MonadError GoError m) => m ()
+dropPositionOrThrow =
+  dropPosition >>=
+  either (throwError . GoDropPositionError) return
+
+-- | Same as 'modifyProperty', but throws errors rather than returning them.
+modifyPropertyOrThrow :: (MonadGo m, MonadError GoError m, Descriptor d)
+                      => d
+                      -> (Maybe Property -> Maybe Property)
+                      -> m ()
+modifyPropertyOrThrow descriptor fn =
+  modifyProperty descriptor fn >>=
+  either (throwError . GoModifyPropertyError) return
+
+-- | Same as 'modifyGameInfo', but throws errors rather than returning them.
+modifyGameInfoOrThrow :: (MonadGo m, MonadError GoError m)
+                      => (GameInfo -> GameInfo)
+                      -> m (GameInfo, GameInfo)
+modifyGameInfoOrThrow fn =
+  modifyGameInfo fn >>=
+  either (throwError . GoModifyGameInfoError) return
+
+-- | Same as 'deleteChildAt', but throws errors rather than returning them.
+deleteChildAtOrThrow :: (MonadGo m, MonadError GoError m) => Int -> m ()
+deleteChildAtOrThrow index =
+  deleteChildAt index >>=
+  either (throwError . GoNodeDeleteError) return
 
 -- | The standard monad transformer for 'MonadGo'.
 newtype GoT m a = GoT { goState :: StateT (GoState (GoT m)) m a }
@@ -482,7 +646,9 @@ instance Monad m => Applicative (GoT m) where
 instance Monad m => Monad (GoT m) where
   return x = GoT $ return x
   m >>= f = GoT $ goState . f =<< goState m
-  fail = lift . fail
+
+instance MonadFail m => MonadFail (GoT m) where
+  fail = GoT . fail
 
 instance MonadTrans GoT where
   lift = GoT . lift
@@ -499,6 +665,14 @@ instance MonadWriter w m => MonadWriter w (GoT m) where
   tell = lift . tell
   listen = GoT . listen . goState
   pass = GoT . pass . goState
+
+instance MonadError e m => MonadError e (GoT m) where
+  throwError = lift . throwError
+  catchError action handler =
+    -- action :: GoT m a
+    -- handler :: e -> GoT m a
+    -- Need to call catchError :: StateT (GoState (GoT m)) m a -> (e -> StateT ...) -> StateT ...
+    GoT $ catchError (goState action) (goState . handler)
 
 -- | Executes a Go monad transformer on a cursor, returning in the underlying
 -- monad a tuple that contains the resulting value and the final cursor.
@@ -559,18 +733,22 @@ instance Monad m => MonadGo (GoT m) where
     case (cursorParent cursor, cursorChildIndex cursor) of
       (Nothing, _) -> return False
       (Just _, 0) -> return False
-      (Just _, n) -> do True <- goUp
-                        True <- goDown $ n - 1
-                        return True
+      (Just _, n) -> goUp >>= \case
+        True -> goDown (n - 1) >>= \case
+          True -> return True
+          False -> error "GoT.goLeft: Internal error, could not go down."
+        False -> error "GoT.goLeft: Internal error, could not go up."
 
   goRight = do
     cursor <- getCursor
     case (cursorParent cursor, cursorChildIndex cursor) of
       (Nothing, _) -> return False
       (Just parent, n) | n == cursorChildCount parent - 1 -> return False
-      (Just _, n) -> do True <- goUp
-                        True <- goDown $ n + 1
-                        return True
+      (Just _, n) -> goUp >>= \case
+        True -> goDown (n + 1) >>= \case
+          True -> return True
+          False -> error "GoT.goRight: Internal error, could not go down."
+        False -> error "GoT.goRight: Internal error, could not go up."
 
   goToRoot = whileM goUp $ return ()
 
@@ -578,31 +756,52 @@ instance Monad m => MonadGo (GoT m) where
     where findGameInfoNode = do
             cursor <- getCursor
             if hasGameInfo cursor
-              then dropPosition >> return True
+              then dropPosition >>= \case
+                     Right () -> return True
+                     Left DropPositionStackEmpty -> errorDropStackEmpty
               else if isNothing $ cursorParent cursor
-                   then do if goToRootIfNotFound then dropPosition else popPosition
-                           return False
+                   then if goToRootIfNotFound
+                        then dropPosition >>= \case
+                               Right () -> return False
+                               Left DropPositionStackEmpty -> errorDropStackEmpty
+                        else popPosition >>= \case
+                               Right () -> return False
+                               Left PopPositionStackEmpty -> errorPopStackEmpty
+                               Left PopPositionCannotRetraceSteps -> errorPopCannotRetrace
                    else goUp >> findGameInfoNode
           hasGameInfo cursor = internalIsGameInfoNode $ cursorNode cursor
+          errorDropStackEmpty =
+            error "GoT.goToGameInfoNode: Internal error, DropPositionStackEmpty."
+          errorPopStackEmpty =
+            error "GoT.goToGameInfoNode: Internal error, PopPositionStackEmpty."
+          errorPopCannotRetrace =
+            error "GoT.goToGameInfoNode: Internal error, PopPositionCannotRetraceSteps."
 
   pushPosition = modifyState $ \state ->
     state { statePathStack = []:statePathStack state }
 
   popPosition = do
-    getPathStack >>= \stack -> when (null stack) $
-      fail "popPosition: No position to pop from the stack."
+    getPathStack >>= \case
+      [] -> return $ Left PopPositionStackEmpty
+      _ -> do
+        -- Drop each step in the top list of the path stack one at a time, until the
+        -- top list is empty.
+        maybeRetraceErrorResult <- whileM''
+          (do ~(path:_) <- getPathStack  -- TODO Don't use irrefutable pattern.
+              return $ if null path then Left Nothing else Right $ head path)
+          (\step -> do
+            ok <- takeStepM step $ \((_:steps):paths) -> steps:paths
+            return $ if ok then Nothing else Just $ Just PopPositionCannotRetraceSteps)
 
-    -- Drop each step in the top list of the path stack one at a time, until the
-    -- top list is empty.
-    whileM' (do path:_ <- getPathStack
-                return $ if null path then Nothing else Just $ head path) $ \step -> do
-      ok <- takeStepM step $ \((_:steps):paths) -> steps:paths
-      unless ok $ fail "popPosition: Failed to retrace steps."
+        case maybeRetraceErrorResult of
+          Just err -> return $ Left err
+          Nothing -> do
+            -- Finally, drop the empty top of the path stack.
+            modifyState $ \state -> case statePathStack state of
+              []:rest -> state { statePathStack = rest }
+              _ -> error "popPosition: Internal failure, top of path stack is not empty."
 
-    -- Finally, drop the empty top of the path stack.
-    modifyState $ \state -> case statePathStack state of
-      []:rest -> state { statePathStack = rest }
-      _ -> error "popPosition: Internal failure, top of path stack is not empty."
+            return $ Right ()
 
   dropPosition = do
     state <- getState
@@ -611,9 +810,11 @@ instance Monad m => MonadGo (GoT m) where
     -- may still be needed to return to the second-on-stack position by a
     -- following popPosition.
     case statePathStack state of
-      x:y:xs -> putState $ state { statePathStack = (x ++ y):xs }
-      [_] -> putState $ state { statePathStack = [] }
-      [] -> fail "dropPosition: No position to drop from the stack."
+      x:y:xs -> do putState $ state { statePathStack = (x ++ y):xs }
+                   return $ Right ()
+      [_] -> do putState $ state { statePathStack = [] }
+                return $ Right ()
+      [] -> return $ Left DropPositionStackEmpty
 
   modifyProperties fn = do
     oldCursor <- getCursor
@@ -646,15 +847,16 @@ instance Monad m => MonadGo (GoT m) where
     let node = cursorNode cursor
         old = findProperty descriptor node
         new = fn old
-    when (maybe False (not . propertyPredicate descriptor) new) $
-      fail $ "modifyProperty: May not change property type: " ++
-      show old ++ " -> " ++ show new ++ "."
-    case (old, new) of
-      (Just _, Nothing) -> modifyProperties $ remove descriptor
-      (Nothing, Just value') -> modifyProperties $ add value'
-      (Just value, Just value') | value /= value' ->
-        modifyProperties $ add value' . remove descriptor
-      _ -> return ()
+    if (maybe False (not . propertyPredicate descriptor) new)
+      then return $ Left $ ModifyPropertyCannotChangeType (show old) (show new)
+      else do
+        case (old, new) of
+          (Just _, Nothing) -> modifyProperties $ remove descriptor
+          (Nothing, Just value') -> modifyProperties $ add value'
+          (Just value, Just value') | value /= value' -> do
+            modifyProperties $ add value' . remove descriptor
+          _ -> return ()
+        return $ Right ()
     where remove descriptor = filter (not . propertyPredicate descriptor)
           add value = (value:)
 
@@ -662,14 +864,20 @@ instance Monad m => MonadGo (GoT m) where
     cursor <- getCursor
     let info = boardGameInfo $ cursorBoard cursor
         info' = fn info
-    when (gameInfoRootInfo info /= gameInfoRootInfo info') $
-      fail "Illegal modification of root info in modifyGameInfo."
-    pushPosition
-    _ <- goToGameInfoNode True
-    modifyProperties $ \props ->
-      gameInfoToProperties info' ++ filter ((GameInfoProperty /=) . propertyType) props
-    popPosition
-    return info'
+    if gameInfoRootInfo info /= gameInfoRootInfo info'
+      then return $ Left $ ModifyGameInfoCannotModifyRootInfo info info'
+      else do
+        pushPosition
+        _ <- goToGameInfoNode True
+        modifyProperties $ \props ->
+          gameInfoToProperties info' ++ filter ((GameInfoProperty /=) . propertyType) props
+        popPosition >>= \case
+          Right () -> return ()
+          Left PopPositionStackEmpty ->
+            error "GoT.modifyGameInfo: Internal error, PopPositionStackEmpty."
+          Left PopPositionCannotRetraceSteps ->
+            error "GoT.modifyGameInfo: Internal error, PopPositionCannotRetraceSteps."
+        return $ Right (info, info')
 
   modifyVariationMode fn = do
     pushPosition
@@ -689,41 +897,48 @@ instance Monad m => MonadGo (GoT m) where
          else if new == defaultVariationMode
               then Nothing
               else Just new
-    popPosition
+    result <- popPosition
+    case result of
+      Right () -> return ()
+      Left PopPositionStackEmpty ->
+        error "GoT.modifyVariationMode: Internal error, got PopPositionStackEmpty."
+      Left PopPositionCannotRetraceSteps ->
+        error "GoT.modifyVariationMode: Internal error, got PopPositionCannotRetraceSteps."
 
   addChildAt index node = do
     cursor <- getCursor
     let childCount = cursorChildCount cursor
-    when (index < 0 || index > childCount) $ fail $
-      "Monad.addChildAt: Index " ++ show index ++ " is not in [0, " ++ show childCount ++ "]."
-    let cursor' = cursorModifyNode (Tree.addChildAt index node) cursor
+        indexCapped = if index < 0 then 0
+                      else if index > childCount then childCount
+                      else index
+    let cursor' = cursorModifyNode (Tree.addChildAt indexCapped node) cursor
     modifyState $ \state ->
       state { stateCursor = cursor'
             , statePathStack = foldPathStack
                                (\step -> case step of
-                                   GoUp n -> GoUp $ if n < index then n else n + 1
+                                   GoUp n -> GoUp $ if n < indexCapped then n else n + 1
                                    down@(GoDown _) -> down)
                                (\step -> case step of
                                    up@(GoUp _) -> up
-                                   GoDown n -> GoDown $ if n < index then n else n + 1)
+                                   GoDown n -> GoDown $ if n < indexCapped then n else n + 1)
                                id
                                cursor'
                                (statePathStack state)
             }
-    fire childAddedEvent ($ index)
+    fire childAddedEvent ($ indexCapped)
 
   deleteChildAt index = do
     childCount <- cursorChildCount <$> getCursor
     if index < 0 || index >= childCount
-      then return NodeDeleteBadIndex
+      then return $ Left NodeDeleteBadIndex
       else do goDown index >>=
-                \ok -> unless ok $ fail "GoT.deleteChildAt: Internal error, index isn't valid."
+                \ok -> unless ok $ error "GoT.deleteChildAt: Internal error, index isn't valid."
               childCursor <- getCursor
               deletingNodeOnPath <- doesPathStackEnterCurrentNode <$>
                                     pure childCursor <*> getPathStack
-              goUp >>= \ok -> unless ok $ fail "GoT.deleteChildAt: Internal error, can't go up."
+              goUp >>= \ok -> unless ok $ error "GoT.deleteChildAt: Internal error, can't go up."
               if deletingNodeOnPath
-                then return NodeDeleteOnPathStack
+                then return $ Left NodeDeleteOnPathStack
                 else do cursor <- getCursor
                         let cursor' = cursorModifyNode (Tree.deleteChildAt index) cursor
                         modifyState $ \state ->
@@ -741,7 +956,7 @@ instance Monad m => MonadGo (GoT m) where
                                   (statePathStack state)
                                 }
                         fire childDeletedEvent ($ childCursor)
-                        return NodeDeleteOk
+                        return $ Right ()
 
   on event handler = modifyState $ addHandler event handler
 

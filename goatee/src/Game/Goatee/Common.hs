@@ -32,6 +32,7 @@ module Game.Goatee.Common (
   forIndexM_,
   whileM,
   whileM',
+  whileM'',
   doWhileM,
   ) where
 
@@ -130,6 +131,22 @@ whileM' test body = do x <- test
                        case x of
                          Nothing -> return ()
                          Just y -> body y >> whileM' test body
+
+-- | A while loop that supports returning a value, and also exiting early from
+-- the body.
+--
+-- @whileM'' test body@ repeatedly evaluates @test@.  If the test produces a
+-- @Right a@, then @body a@ is evaluated, and the loop will either repeat (if
+-- @body@ returns @Nothing@) or exit (if @body@ returns a @Just r@).  If @test@
+-- produces a @Left r@ at any point, then the loop immediately exits with that
+-- @r@ value.
+whileM'' :: Monad m => m (Either r a) -> (a -> m (Maybe r)) -> m r
+whileM'' test body =
+  test >>= \case
+    Left r -> return r
+    Right a -> body a >>= \case
+      Just r -> return r
+      Nothing -> whileM'' test body
 
 -- | @doWhileM init body@ repeatedly calls @body@ with @init@.  As long as
 -- @body@ returns a @Right@ value, it is re-executed with the returned value.

@@ -24,7 +24,7 @@ import Control.Applicative ((<$>))
 #endif
 import Control.Arrow ((&&&), second)
 import Control.Monad (forM_, liftM, replicateM_, void)
-import Control.Monad.Writer (Writer, execWriter, runWriter, tell)
+import Control.Monad.Writer (Writer, execWriter, execWriterT, runWriter, tell)
 import Data.List (sortBy, unfoldr)
 import qualified Data.Map as Map
 import Data.Maybe (fromJust, maybeToList)
@@ -44,13 +44,6 @@ import Game.Goatee.Test.Common
 import Test.HUnit ((~:), (@=?), (@?=), Assertion, Test (TestList), assertFailure)
 
 {-# ANN module "HLint: ignore Reduce duplication" #-}
-
-type LoggedGoM = GoT (Writer [String])
-
-runLoggedGo :: LoggedGoM a -> Cursor -> (a, Cursor, [String])
-runLoggedGo go cursor =
-  let ((value, cursor'), log) = runWriter $ runGoT go cursor
-  in (value, cursor', log)
 
 tests = "Game.Goatee.Lib.Monad" ~: TestList
   [ monadTests
@@ -170,7 +163,7 @@ navigationTests = "navigation" ~: TestList
                 "False",
                 "[B (Just (4,4))]"]
 
-  , "invokes handlers when navigating" ~:
+  , "invokes handlers when navigating" ~: do
     let cursor = rootCursor $ node1 [B Nothing] $ node [W Nothing]
         action = do on navigationEvent $ \step -> case step of
                       GoUp index -> tell ["Up " ++ show index]
@@ -178,11 +171,10 @@ navigationTests = "navigation" ~: TestList
                     on navigationEvent $ \step -> case step of
                       GoDown index -> tell ["Down " ++ show index]
                       _ -> return ()
-                    True <- goDown 0
-                    True <- goUp
-                    return ()
-        (_, _, log) = runLoggedGo action cursor
-    in log @?= ["Down 0", "Up 0"]
+                    goDownOrThrow 0
+                    goUpOrThrow
+        result = execWriterT $ runGoT action cursor
+    result @?= Right ["Down 0", "Up 0"]
 
   , "navigates to the root of a tree, invoking handlers" ~: do
     let cursor = child 0 $ child 0 $ rootCursor $
@@ -191,7 +183,8 @@ navigationTests = "navigation" ~: TestList
                  node [B $ Just (2,2)]
         action = do on navigationEvent $ \step -> tell [show step]
                     goToRoot
-        (_, cursor', log) = runLoggedGo action cursor
+        (cursor', log) = runWriter $ execGoT action cursor
+    --Right (_, cursor', log) <- runLoggedGoT action cursor
     cursorProperties cursor' @?= [B $ Just (0,0)]
     log @?= ["GoUp 0", "GoUp 0"]
 
@@ -237,12 +230,12 @@ navigationTests = "navigation" ~: TestList
 positionStackTests = "position stack" ~: TestList
   [ "should push, pop, and drop with no navigation" ~: do
     let cursor = rootCursor $ node []
-        actions = [pushPosition >> popPosition,
-                   pushPosition >> pushPosition >> popPosition >> popPosition,
-                   pushPosition >> dropPosition,
-                   pushPosition >> pushPosition >> dropPosition >> popPosition,
-                   pushPosition >> pushPosition >> popPosition >> dropPosition]
-    forM_ actions $ \action -> cursorProperties (execGo action cursor) @?= []
+        actions = [pushPosition >> popPositionOrThrow,
+                   pushPosition >> pushPosition >> popPositionOrThrow >> popPositionOrThrow,
+                   pushPosition >> dropPositionOrThrow,
+                   pushPosition >> pushPosition >> dropPositionOrThrow >> popPositionOrThrow,
+                   pushPosition >> pushPosition >> popPositionOrThrow >> dropPositionOrThrow]
+    forM_ actions $ \action -> cursorProperties <$> execGoT action cursor @?= Right []
 
   , "should backtrack up and down the tree" ~: do
     let cursor = child 0 $ child 1 $ rootCursor $
@@ -250,44 +243,44 @@ positionStackTests = "position stack" ~: TestList
                        [node1 [W $ Just (1,1)] $ node [B $ Just (2,2)],
                         node1 [W Nothing] $ node [B Nothing]]
         action = pushPosition >> goUp >> goUp >> goDown 0 >> goDown 0
-    cursorProperties (execGo (action >> popPosition) cursor) @?= [B Nothing]
-    cursorProperties (execGo (action >> dropPosition) cursor) @?= [B $ Just (2,2)]
+    (cursorProperties <$> execGoT (action >> popPositionOrThrow) cursor) @?= Right [B Nothing]
+    (cursorProperties <$> execGoT (action >> dropPositionOrThrow) cursor) @?= Right [B $ Just (2,2)]
 
   , "should pop multiple stacks" ~: do
     let cursor = child 0 $ child 0 commonCursor
         action = do navigate
-                    log >> popPosition
-                    log >> popPosition
+                    log >> popPositionOrThrow
+                    log >> popPositionOrThrow
                     log
-    execWriter (runGoT action cursor) @?=
-      ["B (2,2)", "B (3,3)", "B (5,5)", "B (3,3)", "B (2,2)"]
+    execWriterT (runGoT action cursor) @?=
+      Right ["B (2,2)", "B (3,3)", "B (5,5)", "B (3,3)", "B (2,2)"]
 
   , "should drop then pop" ~: do
     let cursor = child 0 $ child 0 commonCursor
         action = do navigate
-                    log >> dropPosition
-                    log >> popPosition
+                    log >> dropPositionOrThrow
+                    log >> popPositionOrThrow
                     log
-    execWriter (runGoT action cursor) @?=
-      ["B (2,2)", "B (3,3)", "B (5,5)", "B (5,5)", "B (2,2)"]
+    execWriterT (runGoT action cursor) @?=
+      Right ["B (2,2)", "B (3,3)", "B (5,5)", "B (5,5)", "B (2,2)"]
 
   , "should drop twice" ~: do
     let cursor = child 0 $ child 0 commonCursor
         action = do navigate
-                    log >> dropPosition
-                    log >> dropPosition
+                    log >> dropPositionOrThrow
+                    log >> dropPositionOrThrow
                     log
-    execWriter (runGoT action cursor) @?=
-      ["B (2,2)", "B (3,3)", "B (5,5)", "B (5,5)", "B (5,5)"]
+    execWriterT (runGoT action cursor) @?=
+      Right ["B (2,2)", "B (3,3)", "B (5,5)", "B (5,5)", "B (5,5)"]
 
   , "should fire navigation handlers while popping" ~: do
     let cursor = rootCursor $ node1 [B Nothing] $ node [W Nothing]
         action = do pushPosition
-                    True <- goDown 0
-                    True <- goUp
+                    goDownOrThrow 0
+                    goUpOrThrow
                     on navigationEvent $ \step -> tell [step]
-                    popPosition
-    execWriter (runGoT action cursor) @?= [GoDown 0, GoUp 0]
+                    popPositionOrThrow
+    execWriterT (runGoT action cursor) @?= Right [GoDown 0, GoUp 0]
   ]
   where commonCursor = rootCursor $
                        node' [B $ Just (0,0)]
@@ -300,14 +293,13 @@ positionStackTests = "position stack" ~: TestList
           [W (Just x)] -> tell ["W " ++ show x]
           xs -> error $ "Unexpected properties: " ++ show xs
         navigate = do log >> pushPosition
-                      True <- goUp
-                      True <- goDown 1
+                      goUpOrThrow
+                      goDownOrThrow 1
                       log >> pushPosition
-                      True <- goUp
-                      True <- goUp
-                      True <- goDown 1
-                      True <- goDown 0
-                      return ()
+                      goUpOrThrow
+                      goUpOrThrow
+                      goDownOrThrow 1
+                      goDownOrThrow 0
 
 propertiesTests = "properties" ~: TestList
   [ "getProperties" ~: TestList
@@ -942,28 +934,28 @@ addChildAtTests = "addChildAt" ~: TestList
     [ "basic case just not needing updating" ~:
       let cursor = child 0 $ rootCursor $ node' [B Nothing] [node [W Nothing]]
           action = do pushPosition
-                      True <- goUp
+                      goUpOrThrow
                       addChildAt 1 $ node [W $ Just (0,0)]
-                      popPosition
-      in cursorNode (execGo action cursor) @?= node [W Nothing]
+                      popPositionOrThrow
+      in fmap cursorNode (execGoT action cursor) @?= Right (node [W Nothing])
 
     , "basic case just needing updating" ~:
       let cursor = child 0 $ rootCursor $ node' [B Nothing] [node [W Nothing]]
           action = do pushPosition
-                      True <- goUp
+                      goUpOrThrow
                       addChildAt 0 $ node [W $ Just (0,0)]
-                      popPosition
-      in cursorNode (execGo action cursor) @?= node [W Nothing]
+                      popPositionOrThrow
+      in fmap cursorNode (execGoT action cursor) @?= Right (node [W Nothing])
 
     , "basic case definitely needing updating" ~:
       let cursor = rootCursor $ node' [B Nothing] [node [W $ Just (0,0)],
                                                    node [W $ Just (1,1)]]
-          action = do True <- goDown 1
+          action = do goDownOrThrow 1
                       pushPosition
-                      True <- goUp
+                      goUpOrThrow
                       addChildAt 0 $ node [W Nothing]
-                      popPosition
-      in cursorNode (execGo action cursor) @?= node [W $ Just (1,1)]
+                      popPositionOrThrow
+      in fmap cursorNode (execGoT action cursor) @?= Right (node [W $ Just (1,1)])
 
     , "multiple paths to update" ~:
       let at y x = B $ Just (y,x)
@@ -971,102 +963,114 @@ addChildAtTests = "addChildAt" ~: TestList
           level1Node i = node' [at 1 i] $ map level2Node [0..2]
           level2Node i = node' [at 2 i] $ map level3Node [0..3]
           level3Node i = node [at 3 i]
-          action = do True <- and <$> sequence [goDown 1, goDown 2, goDown 3]
+          action = do goDownOrThrow 1
+                      goDownOrThrow 2
+                      goDownOrThrow 3
                       pushPosition
-                      replicateM_ 3 goUp
+                      replicateM_ 3 goUpOrThrow
                       pushPosition
-                      True <- and <$> sequence [goDown 1, goDown 2, goDown 2, goUp, goDown 1]
+                      goDownOrThrow 1
+                      goDownOrThrow 2
+                      goDownOrThrow 2
+                      goUpOrThrow
+                      goDownOrThrow 1
                       addChildAt 0 $ node1 [] $ node []
-                      True <- and <$> sequence [goDown 0, goDown 0]
+                      goDownOrThrow 0
+                      goDownOrThrow 0
                       goToRoot
-                      popPosition
-                      popPosition
-      in cursorNode (execGo action $ rootCursor level0Node) @?= node [B $ Just (3,3)]
+                      popPositionOrThrow
+                      popPositionOrThrow
+      in fmap cursorNode (execGoT action $ rootCursor level0Node) @?=
+         Right (node [B $ Just (3,3)])
 
     , "updates paths with GoUp correctly" ~:
       let cursor = rootCursor $ node1 [B $ Just (0,0)] $ node [W $ Just (1,1)]
           action = do pushPosition
-                      True <- goDown 0
-                      True <- goUp
+                      goDownOrThrow 0
+                      goUpOrThrow
                       addChildAt 0 $ node [B $ Just (2,2)]
                       on navigationEvent $ \step -> tell [step]
-                      popPosition
-          log = execWriter (runGoT action cursor)
-      in log @?= [GoDown 1, GoUp 1]
+                      popPositionOrThrow
+          log = execWriterT (runGoT action cursor)
+      in log @?= Right ([GoDown 1, GoUp 1])
     ]
   ]
 
 deleteChildAtTests = "deleteChildAt" ~: TestList
   [ "ignores invalid indices" ~: do
     second cursorNode (runGo (deleteChildAt 0) $ rootCursor $ node []) @?=
-      (NodeDeleteBadIndex, node [])
+      (Left NodeDeleteBadIndex, node [])
     let base = node' [] [node [MN 0]]
-    second cursorNode (runGo (deleteChildAt (-2)) $ rootCursor base) @?= (NodeDeleteBadIndex, base)
-    second cursorNode (runGo (deleteChildAt (-1)) $ rootCursor base) @?= (NodeDeleteBadIndex, base)
-    second cursorNode (runGo (deleteChildAt 1) $ rootCursor base) @?= (NodeDeleteBadIndex, base)
-    second cursorNode (runGo (deleteChildAt 2) $ rootCursor base) @?= (NodeDeleteBadIndex, base)
+    second cursorNode (runGo (deleteChildAt (-2)) $ rootCursor base) @?=
+      (Left NodeDeleteBadIndex, base)
+    second cursorNode (runGo (deleteChildAt (-1)) $ rootCursor base) @?=
+      (Left NodeDeleteBadIndex, base)
+    second cursorNode (runGo (deleteChildAt 1) $ rootCursor base) @?=
+      (Left NodeDeleteBadIndex, base)
+    second cursorNode (runGo (deleteChildAt 2) $ rootCursor base) @?=
+      (Left NodeDeleteBadIndex, base)
 
   , "deletes an only child" ~:
     let cursor = rootCursor $ node1 [MN 0] $ node [MN 1]
-        action = deleteChildAt 0
-    in second cursorNode (runGo action cursor) @?= (NodeDeleteOk, node [MN 0])
+        action = deleteChildAtOrThrow 0
+    in fmap cursorNode (execGoT action cursor) @?= Right (node [MN 0])
 
   , "deletes a first child" ~:
     let cursor = rootCursor $ node' [MN 0] [node [MN 1], node [MN 2]]
-        action = deleteChildAt 0
-    in second cursorNode (runGo action cursor) @?= (NodeDeleteOk, node1 [MN 0] $ node [MN 2])
+        action = deleteChildAtOrThrow 0
+    in fmap cursorNode (execGoT action cursor) @?= Right (node1 [MN 0] $ node [MN 2])
 
   , "deletes middle children" ~: do
     let base = node' [MN 0] [node [MN 1], node [MN 2], node [MN 3], node [MN 4]]
         cursor = rootCursor base
-    second cursorNode (runGo (deleteChildAt 1) cursor) @?=
-      (NodeDeleteOk, base { nodeChildren = listDeleteAt 1 $ nodeChildren base })
-    second cursorNode (runGo (deleteChildAt 2) cursor) @?=
-      (NodeDeleteOk, base { nodeChildren = listDeleteAt 2 $ nodeChildren base })
+    fmap cursorNode (execGoT (deleteChildAtOrThrow 1) cursor) @?=
+      Right (base { nodeChildren = listDeleteAt 1 $ nodeChildren base })
+    fmap cursorNode (execGoT (deleteChildAtOrThrow 2) cursor) @?=
+      Right (base { nodeChildren = listDeleteAt 2 $ nodeChildren base })
 
   , "deletes a final child" ~: do
     let base = node' [MN 0] [node [MN 1], node [MN 2], node [MN 3], node [MN 4]]
         cursor = rootCursor base
-    second cursorNode (runGo (deleteChildAt 1) cursor) @?=
-      (NodeDeleteOk, base { nodeChildren = listDeleteAt 1 $ nodeChildren base })
-    second cursorNode (runGo (deleteChildAt 2) cursor) @?=
-      (NodeDeleteOk, base { nodeChildren = listDeleteAt 2 $ nodeChildren base })
+    fmap cursorNode (execGoT (deleteChildAtOrThrow 1) cursor) @?=
+      Right (base { nodeChildren = listDeleteAt 1 $ nodeChildren base })
+    fmap cursorNode (execGoT (deleteChildAtOrThrow 2) cursor) @?=
+      Right (base { nodeChildren = listDeleteAt 2 $ nodeChildren base })
 
   , "fires childDeletedEvent after deleting a child" ~:
     let cursor = rootCursor $ node' [MN 0] [node [MN 1], node [MN 2]]
         action = do on childDeletedEvent $ tell . (:[]) . (cursorChildIndex &&& cursorNode)
-                    deleteChildAt 1
-    in execWriter (runGoT action cursor) @?= [(1, cursorNode $ child 1 cursor)]
+                    deleteChildAtOrThrow 1
+    in execWriterT (runGoT action cursor) @?= Right [(1, cursorNode $ child 1 cursor)]
 
   , "path stack correctness" ~: TestList
     [ "basic case just not needing updating" ~:
       let cursor = rootCursor $ node' [B Nothing] [node [W Nothing], node [W $ Just (0,0)]]
-          action = do True <- goDown 0
+          action = do goDownOrThrow 0
                       pushPosition
-                      True <- goUp
-                      NodeDeleteOk <- deleteChildAt 1
-                      popPosition
-      in cursorNode (execGo action cursor) @?= node [W Nothing]
+                      goUpOrThrow
+                      deleteChildAtOrThrow 1
+                      popPositionOrThrow
+      in fmap cursorNode (execGoT action cursor) @?= Right (node [W Nothing])
 
     , "basic case just needing updating" ~:
       let cursor = rootCursor $ node' [B Nothing] [node [W Nothing], node [W $ Just (0,0)]]
-          action = do True <- goDown 1
+          action = do goDownOrThrow 1
                       pushPosition
-                      True <- goUp
-                      NodeDeleteOk <- deleteChildAt 0
-                      popPosition
-      in cursorNode (execGo action cursor) @?= node [W $ Just (0,0)]
+                      goUpOrThrow
+                      deleteChildAtOrThrow 0
+                      popPositionOrThrow
+      in fmap cursorNode (execGoT action cursor) @?= Right (node [W $ Just (0,0)])
 
     , "basic case definitely needing updating" ~:
       let cursor = rootCursor $ node' [B Nothing] [node [W $ Just (0,0)],
                                                    node [W $ Just (1,1)],
                                                    node [W $ Just (2,2)]]
-          action = do True <- goDown 2
+          action = do goDownOrThrow 2
                       pushPosition
-                      True <- goUp
-                      NodeDeleteOk <- deleteChildAt 0
-                      popPosition
-      in cursorNode (execGo action cursor) @?= node [W $ Just (2,2)]
+                      goUpOrThrow
+                      deleteChildAtOrThrow 0
+                      popPositionOrThrow
+      in fmap cursorNode (execGoT action cursor) @?= Right (node [W $ Just (2,2)])
 
     , "multiple paths to update" ~:
       let at y x = B $ Just (y,x)
@@ -1074,37 +1078,40 @@ deleteChildAtTests = "deleteChildAt" ~: TestList
           level1Node i = node' [at 1 i] $ map level2Node [0..2]
           level2Node i = node' [at 2 i] $ map level3Node [0..3]
           level3Node i = node [at 3 i]
-          action = do True <- and <$> sequence [goDown 1, goDown 2, goDown 3]
+          action = do goDownOrThrow 1
+                      goDownOrThrow 2
+                      goDownOrThrow 3
                       pushPosition
-                      True <- goUp
-                      NodeDeleteOk <- deleteChildAt 1
+                      goUpOrThrow
+                      deleteChildAtOrThrow 1
                       pushPosition
                       goToRoot
-                      True <- goDown 0
-                      True <- goDown 2
+                      goDownOrThrow 0
+                      goDownOrThrow 2
                       pushPosition
-                      True <- goUp
-                      NodeDeleteOk <- deleteChildAt 0
+                      goUpOrThrow
+                      deleteChildAtOrThrow 0
                       goToRoot
-                      True <- goDown 1
-                      True <- goDown 2
-                      NodeDeleteOk <- deleteChildAt 1
+                      goDownOrThrow 1
+                      goDownOrThrow 2
+                      deleteChildAtOrThrow 1
                       replicateM_ 3 popPosition
-      in cursorNode (execGo action $ rootCursor level0Node) @?= node [B $ Just (3,3)]
+      in fmap cursorNode (execGoT action $ rootCursor level0Node) @?=
+         Right (node [B $ Just (3,3)])
 
     , "returns an error if a node to delete is on the path stack" ~:
       let base = node' [B $ Just (0,0)] [node [W $ Just (1,1)],
                                          node [W $ Just (2,2)]]
-          action = do True <- goDown 1
+          action = do goDownOrThrow 1
                       pushPosition
-                      True <- goUp
+                      goUpOrThrow
                       pushPosition
-                      True <- goDown 0
+                      goDownOrThrow 0
                       pushPosition
-                      True <- goUp
-                      deleteChildAt 1
-      in second cursorNode (runGo action $ rootCursor base) @?=
-         (NodeDeleteOnPathStack, base)
+                      goUpOrThrow
+                      deleteChildAt 1  -- Note, nonthrowing.
+      in fmap (second cursorNode) (runGoT action $ rootCursor base) @?=
+         Right (Left NodeDeleteOnPathStack, base)
     ]
   ]
 
@@ -1114,30 +1121,28 @@ gameInfoChangedTests = "gameInfoChangedEvent" ~: TestList
                  node1 [B $ Just (0,0)] $
                  node [W $ Just (0,0), GN $ toSimpleText "Foo"]
         action = do on gameInfoChangedEvent onInfo
-                    True <- goDown 0
-                    return ()
-    in execWriter (runGoT action cursor) @?= [(Nothing, Just $ toSimpleText "Foo")]
+                    goDownOrThrow 0
+    in execWriterT (runGoT action cursor) @?= Right [(Nothing, Just $ toSimpleText "Foo")]
 
   , "fires when navigating up" ~:
     let cursor = child 0 $ rootCursor $
                  node1 [B $ Just (0,0)] $
                  node [W $ Just (0,0), GN $ toSimpleText "Foo"]
         action = do on gameInfoChangedEvent onInfo
-                    True <- goUp
-                    return ()
-    in execWriter (runGoT action cursor) @?= [(Just $ toSimpleText "Foo", Nothing)]
+                    goUpOrThrow
+    in execWriterT (runGoT action cursor) @?= Right [(Just $ toSimpleText "Foo", Nothing)]
 
   , "fires from within popPosition" ~:
     let cursor = rootCursor $
                  node1 [B $ Just (0,0)] $
                  node [W $ Just (0,0), GN $ toSimpleText "Foo"]
         action = do pushPosition
-                    True <- goDown 0
-                    True <- goUp
+                    goDownOrThrow 0
+                    goUpOrThrow
                     on gameInfoChangedEvent onInfo
-                    popPosition
-    in execWriter (runGoT action cursor) @?=
-       [(Nothing, Just $ toSimpleText "Foo"), (Just $ toSimpleText "Foo", Nothing)]
+                    popPositionOrThrow
+    in execWriterT (runGoT action cursor) @?=
+       Right [(Nothing, Just $ toSimpleText "Foo"), (Just $ toSimpleText "Foo", Nothing)]
 
   , "fires when modifying properties" ~:
     let cursor = rootCursor $ node []

@@ -82,7 +82,7 @@ data GameInfo = GameInfo
 
   , gameInfoAnnotatorName :: Maybe SimpleText
   , gameInfoEntererName :: Maybe SimpleText
-  } deriving (Show)
+  } deriving (Eq, Show)
 
 -- | Builds a 'GameInfo' with the given 'RootInfo' and no extra data.
 emptyGameInfo :: RootInfo -> GameInfo
