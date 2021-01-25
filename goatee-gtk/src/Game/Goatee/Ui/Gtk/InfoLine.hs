@@ -26,9 +26,6 @@ module Game.Goatee.Ui.Gtk.InfoLine (
   myWidget,
   ) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<$>))
-#endif
 import Data.Maybe (fromMaybe)
 import Game.Goatee.Lib.Board
 import Game.Goatee.Lib.Monad

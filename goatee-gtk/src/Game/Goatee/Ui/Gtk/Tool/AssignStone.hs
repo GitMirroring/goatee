@@ -19,9 +19,6 @@
 
 module Game.Goatee.Ui.Gtk.Tool.AssignStone (AssignStoneTool, create) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<$>))
-#endif
 import Control.Monad (forM_, when)
 import Game.Goatee.Lib.Board
 import qualified Game.Goatee.Lib.Monad as Monad

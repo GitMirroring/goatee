@@ -47,9 +47,6 @@ module Game.Goatee.Lib.Types (
   Ruleset (..), RulesetType (..), fromRuleset, toRuleset,
   ) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<$>), (<*>))
-#endif
 import Data.Char (isSpace)
 import Data.Function (on)
 import Data.List (delete, groupBy, partition, sort)

@@ -24,9 +24,6 @@ module Game.Goatee.Lib.ParserTestUtils (
   assertNoParse,
   ) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<*))
-#endif
 import Game.Goatee.Lib.Parser
 import Game.Goatee.Lib.Tree
 import Test.HUnit (assertFailure)

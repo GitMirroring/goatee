@@ -35,9 +35,6 @@ module Game.Goatee.Lib.Property.Base (
   defProperty, defValuedProperty,
   ) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<$))
-#endif
 import Game.Goatee.Lib.Property.Value (PropertyValueType(..), nonePvt)
 import Game.Goatee.Lib.Renderer
 import Game.Goatee.Lib.Types

@@ -55,14 +55,14 @@ module Game.Goatee.Lib.Monad (
   variationModeChangedEvent, VariationModeChangedHandler,
   ) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<$>), Applicative ((<*>), pure))
-#endif
 #if !MIN_VERSION_containers(0,5,0)
 import Control.Arrow (second)
 #endif
 import Control.Monad ((<=<), ap, forM, forM_, liftM, msum, unless, when)
 import Control.Monad.Except (MonadError, catchError, throwError)
+#if !MIN_VERSION_base(4,13,0)
+import Control.Monad.Fail (MonadFail, fail)
+#endif
 import Control.Monad.Identity (Identity, runIdentity)
 import qualified Control.Monad.State as State
 import Control.Monad.State (MonadState, StateT, get, put)
@@ -80,6 +80,9 @@ import Game.Goatee.Lib.Property
 import qualified Game.Goatee.Lib.Tree as Tree
 import Game.Goatee.Lib.Tree hiding (addChild, addChildAt, deleteChildAt)
 import Game.Goatee.Lib.Types
+#if !MIN_VERSION_base(4,13,0)
+import Prelude hiding (fail)
+#endif
 
 -- | The internal state of a Go monad transformer.  @go@ is the type of
 -- Go monad or transformer (instance of 'GoMonad').

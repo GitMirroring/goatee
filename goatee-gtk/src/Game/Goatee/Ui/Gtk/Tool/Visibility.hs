@@ -19,12 +19,7 @@
 
 module Game.Goatee.Ui.Gtk.Tool.Visibility (VisibilityTool, create) where
 
-import Control.Applicative (
-#if !MIN_VERSION_base(4,8,0)
-  (<$>),
-#endif
-  (<|>),
-  )
+import Control.Applicative ((<|>))
 import Control.Monad (void, when)
 import Data.Foldable (forM_)
 import Data.List (intercalate)

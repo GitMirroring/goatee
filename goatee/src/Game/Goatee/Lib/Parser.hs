@@ -26,9 +26,6 @@ module Game.Goatee.Lib.Parser (
   ) where
 
 import Control.Arrow ((+++))
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<*), (*>))
-#endif
 import Data.Maybe (fromMaybe)
 import Game.Goatee.Common
 import Game.Goatee.Lib.Board
