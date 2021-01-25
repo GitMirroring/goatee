@@ -23,7 +23,7 @@
 }:
 mkDerivation ({
   pname = "goatee";
-  version = "0.3.1.2";
+  version = "0.4.0";
   src = ./.;
   libraryHaskellDepends = [
     base containers mtl parsec template-haskell
