@@ -71,6 +71,8 @@ library
         Game.Goatee.Ui.Gtk.Utils
         Game.Goatee.Ui.Gtk.Widget
         Paths_goatee_gtk
+    autogen-modules:
+        Paths_goatee_gtk
     default-language: Haskell2010
 
 executable goatee-gtk
