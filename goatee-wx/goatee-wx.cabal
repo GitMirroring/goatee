@@ -10,7 +10,7 @@ maintainer: Bryan Gardiner <bog@khumba.net>
 homepage: http://khumba.net/projects/goatee
 bug-reports: https://savannah.nongnu.org/projects/goatee/
 tested-with: GHC
-cabal-version: >=1.8
+cabal-version: 2.0
 build-type: Simple
 data-files: LICENSE
 description:
@@ -37,3 +37,4 @@ executable goatee-wx
     main-is: Main.hs
     other-modules:
         Game.Goatee.Ui.Wx
+    default-language: Haskell2010

@@ -10,7 +10,7 @@ maintainer: Bryan Gardiner <bog@khumba.net>
 homepage: http://khumba.net/projects/goatee
 bug-reports: https://savannah.nongnu.org/projects/goatee/
 tested-with: GHC
-cabal-version: >=1.8
+cabal-version: 2.0
 build-type: Simple
 data-files: LICENSE
 description:
@@ -42,7 +42,7 @@ library
         Game.Goatee.Ui.Gtk
         Game.Goatee.Ui.Gtk.Common
         Game.Goatee.Ui.Gtk.Latch
-    extensions:
+    default-extensions:
         ExistentialQuantification
         FlexibleContexts
         FlexibleInstances
@@ -71,6 +71,7 @@ library
         Game.Goatee.Ui.Gtk.Utils
         Game.Goatee.Ui.Gtk.Widget
         Paths_goatee_gtk
+    default-language: Haskell2010
 
 executable goatee-gtk
     build-depends:
@@ -80,6 +81,7 @@ executable goatee-gtk
     ghc-options: -W -fwarn-incomplete-patterns -fwarn-unused-do-bind
     hs-source-dirs: src-exe
     main-is: Main.hs
+    default-language: Haskell2010
 
 test-suite test-goatee-gtk
     build-depends:
@@ -93,3 +95,4 @@ test-suite test-goatee-gtk
         Game.Goatee.Ui.Gtk.CommonTest
         Game.Goatee.Ui.Gtk.LatchTest
     type: exitcode-stdio-1.0
+    default-language: Haskell2010
