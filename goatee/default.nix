@@ -15,26 +15,19 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{ mkDerivation, base, containers, HUnit, lib, mtl, parsec, stdenv
+{ mkDerivation, base, containers, HUnit, lib, mtl, parsec
 , template-haskell
-
-, enableSplitObjs ? null
-, forceParallelBuilding ? false
 }:
-mkDerivation ({
+mkDerivation {
   pname = "goatee";
   version = "0.4.0";
   src = ./.;
+  enableSeparateDataOutput = true;
   libraryHaskellDepends = [
     base containers mtl parsec template-haskell
   ];
   testHaskellDepends = [ base containers HUnit mtl parsec ];
   homepage = "http://khumba.net/projects/goatee";
   description = "A monadic take on a 2,500-year-old board game - library";
-  license = stdenv.lib.licenses.agpl3;
-
-  preConfigure =
-    if forceParallelBuilding
-    then "configureFlags+=\" --ghc-option=-j$NIX_BUILD_CORES\""
-    else null;
-} // lib.filterAttrs (k: v: v != null) { inherit enableSplitObjs; })
+  license = lib.licenses.agpl3Plus;
+}
