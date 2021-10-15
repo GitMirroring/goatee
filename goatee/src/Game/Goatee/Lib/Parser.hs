@@ -1,6 +1,6 @@
 -- This file is part of Goatee.
 --
--- Copyright 2014-2017 Bryan Gardiner
+-- Copyright 2014-2021 Bryan Gardiner
 --
 -- Goatee is free software: you can redistribute it and/or modify
 -- it under the terms of the GNU Affero General Public License as published by
@@ -26,9 +26,6 @@ module Game.Goatee.Lib.Parser (
   ) where
 
 import Control.Arrow ((+++))
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<*), (*>))
-#endif
 import Data.Maybe (fromMaybe)
 import Game.Goatee.Common
 import Game.Goatee.Lib.Board

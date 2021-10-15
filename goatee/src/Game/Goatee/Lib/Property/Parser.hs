@@ -1,6 +1,6 @@
 -- This file is part of Goatee.
 --
--- Copyright 2014-2017 Bryan Gardiner
+-- Copyright 2014-2021 Bryan Gardiner
 --
 -- Goatee is free software: you can redistribute it and/or modify
 -- it under the terms of the GNU Affero General Public License as published by
@@ -45,15 +45,9 @@ module Game.Goatee.Lib.Property.Parser (
   text,
   ) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<$), (<$>), (<*), (<*>), (*>))
-#endif
 import Control.Monad (when)
 import Data.Char (isUpper, ord)
 import Data.Maybe (catMaybes)
-#if !MIN_VERSION_base(4,8,0)
-import Data.Monoid (Monoid, mappend, mconcat, mempty)
-#endif
 import qualified Game.Goatee.Common.Bigfloat as BF
 import Game.Goatee.Lib.Types
 import Text.ParserCombinators.Parsec (
@@ -73,12 +67,15 @@ import Text.ParserCombinators.Parsec (
 -- between two @CoordList@s.
 newtype CoordListMonoid = CoordListMonoid { runCoordListMonoid :: CoordList }
 
+instance Semigroup CoordListMonoid where
+  (<>) (CoordListMonoid x) (CoordListMonoid y) =
+    CoordListMonoid $ coords' (coordListSingles x ++ coordListSingles y)
+                              (coordListRects x ++ coordListRects y)
+
 instance Monoid CoordListMonoid where
   mempty = CoordListMonoid emptyCoordList
 
-  mappend (CoordListMonoid x) (CoordListMonoid y) =
-    CoordListMonoid $ coords' (coordListSingles x ++ coordListSingles y)
-                              (coordListRects x ++ coordListRects y)
+  mappend = (<>)
 
 single :: Parser a -> Parser a
 single valueParser = char '[' *> valueParser <* char ']'

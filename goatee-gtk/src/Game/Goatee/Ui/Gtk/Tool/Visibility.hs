@@ -1,6 +1,6 @@
 -- This file is part of Goatee.
 --
--- Copyright 2014-2017 Bryan Gardiner
+-- Copyright 2014-2021 Bryan Gardiner
 --
 -- Goatee is free software: you can redistribute it and/or modify
 -- it under the terms of the GNU Affero General Public License as published by
@@ -19,12 +19,7 @@
 
 module Game.Goatee.Ui.Gtk.Tool.Visibility (VisibilityTool, create) where
 
-import Control.Applicative (
-#if !MIN_VERSION_base(4,8,0)
-  (<$>),
-#endif
-  (<|>),
-  )
+import Control.Applicative ((<|>))
 import Control.Monad (void, when)
 import Data.Foldable (forM_)
 import Data.List (intercalate)

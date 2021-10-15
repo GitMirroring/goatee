@@ -1,6 +1,6 @@
 -- This file is part of Goatee.
 --
--- Copyright 2014-2017 Bryan Gardiner
+-- Copyright 2014-2021 Bryan Gardiner
 --
 -- Goatee is free software: you can redistribute it and/or modify
 -- it under the terms of the GNU Affero General Public License as published by
@@ -82,7 +82,7 @@ data GameInfo = GameInfo
 
   , gameInfoAnnotatorName :: Maybe SimpleText
   , gameInfoEntererName :: Maybe SimpleText
-  } deriving (Show)
+  } deriving (Eq, Show)
 
 -- | Builds a 'GameInfo' with the given 'RootInfo' and no extra data.
 emptyGameInfo :: RootInfo -> GameInfo

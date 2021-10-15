@@ -1,16 +1,16 @@
 name: goatee-wx
-version: 0.3.1
+version: 0.4.0
 synopsis: A monadic take on a 2,500-year-old board game - wxWidgets UI.
 category: Game
 license: AGPL-3
 license-file: LICENSE
-copyright: Copyright 2014-2017 Bryan Gardiner
+copyright: Copyright 2014-2021 Bryan Gardiner
 author: Bryan Gardiner <bog@khumba.net>
 maintainer: Bryan Gardiner <bog@khumba.net>
 homepage: http://khumba.net/projects/goatee
 bug-reports: https://savannah.nongnu.org/projects/goatee/
 tested-with: GHC
-cabal-version: >=1.8
+cabal-version: 2.0
 build-type: Simple
 data-files: LICENSE
 description:
@@ -29,7 +29,7 @@ source-repository head
 executable goatee-wx
     build-depends:
         base >= 4 && < 5,
-        goatee >= 0.3 && < 0.4,
+        goatee >= 0.4 && < 0.5,
         wx >= 0.13 && < 0.93,
         wxcore >= 0.13 && < 0.93
     ghc-options: -W -fwarn-incomplete-patterns -fwarn-unused-do-bind
@@ -37,3 +37,4 @@ executable goatee-wx
     main-is: Main.hs
     other-modules:
         Game.Goatee.Ui.Wx
+    default-language: Haskell2010

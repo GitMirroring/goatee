@@ -1,6 +1,6 @@
 # This file is part of Goatee.
 #
-# Copyright 2014-2017 Bryan Gardiner
+# Copyright 2014-2021 Bryan Gardiner
 #
 # Goatee is free software: you can redistribute it and/or modify
 # it under the terms of the GNU Affero General Public License as published by
@@ -15,24 +15,16 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{ mkDerivation, base, goatee, lib, stdenv, wx, wxcore
-
-, enableSplitObjs ? null
-, forceParallelBuilding ? false
-}:
-mkDerivation ({
+{ mkDerivation, base, goatee, lib, wx, wxcore }:
+mkDerivation {
   pname = "goatee-wx";
-  version = "0.3.1";
+  version = "0.4.0";
   src = ./.;
   isLibrary = false;
   isExecutable = true;
+  enableSeparateDataOutput = true;
   executableHaskellDepends = [ base goatee wx wxcore ];
   homepage = "http://khumba.net/projects/goatee";
   description = "A monadic take on a 2,500-year-old board game - wxWidgets UI";
-  license = stdenv.lib.licenses.agpl3;
-
-  preConfigure =
-    if forceParallelBuilding
-    then "configureFlags+=\" --ghc-option=-j$NIX_BUILD_CORES\""
-    else null;
-} // lib.filterAttrs (k: v: v != null) { inherit enableSplitObjs; })
+  license = lib.licenses.agpl3Plus;
+}
