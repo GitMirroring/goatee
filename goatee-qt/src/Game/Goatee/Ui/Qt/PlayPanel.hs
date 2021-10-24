@@ -15,8 +15,6 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{-# LANGUAGE CPP #-}
-
 module Game.Goatee.Ui.Qt.PlayPanel (
   PlayPanel,
   create,
@@ -24,9 +22,6 @@ module Game.Goatee.Ui.Qt.PlayPanel (
   myWidget,
   ) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<$>))
-#endif
 import Control.Concurrent.MVar (modifyMVar_, newEmptyMVar, putMVar)
 import Control.Monad (forM, void, when)
 import Data.Foldable (forM_, mapM_)

@@ -1,5 +1,5 @@
 name: goatee-qt
-version: 0.3.1
+version: 0.4.0
 synopsis: A monadic take on a 2,500-year-old board game - Qt UI.
 category: Game
 license: AGPL-3
@@ -30,14 +30,14 @@ library
     default-language: Haskell2010
     build-depends:
         base >= 4 && < 5,
-        containers >= 0.4 && < 0.6,
+        containers >= 0.4 && < 0.7,
         directory >= 1.1 && < 1.4,
         filepath >= 1.3 && < 1.5,
-        goatee >= 0.3 && < 0.4,
-        hoppy-runtime >= 0.3 && < 0.4,
+        goatee >= 0.4 && < 0.5,
+        hoppy-runtime >= 0.8 && < 0.9,
         mtl >= 2.1 && < 2.3,
         parsec >= 3.1 && < 3.2,
-        qtah >= 0.4 && < 0.5
+        qtah-qt5 >= 0.8 && < 0.9
     exposed-modules:
         Game.Goatee.Ui.Qt
         Game.Goatee.Ui.Qt.Common
@@ -80,8 +80,8 @@ executable goatee-qt
     build-depends:
         base >= 4 && < 5,
         goatee-qt,
-        hoppy-runtime >= 0.3 && < 0.4,
-        qtah >= 0.4 && < 0.5
+        hoppy-runtime >= 0.8 && < 0.9,
+        qtah-qt5 >= 0.8 && < 0.9
     ghc-options: -W -fwarn-incomplete-patterns -fwarn-unused-do-bind -dynamic
     hs-source-dirs: src-exe
     main-is: Main.hs
@@ -92,11 +92,10 @@ test-suite test-goatee-qt
         base >= 4 && < 5,
         goatee-qt,
         HUnit >= 1.2 && < 1.7
-    ghc-options: -W -fwarn-incomplete-patterns -fwarn-unused-do-bind
+    ghc-options: -W -fwarn-incomplete-patterns -fwarn-unused-do-bind -dynamic
     hs-source-dirs: tests
     main-is: Test.hs
     other-modules:
         Game.Goatee.Ui.Qt.CommonTest
         Game.Goatee.Ui.Qt.LatchTest
-        Test
     type: exitcode-stdio-1.0

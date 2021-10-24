@@ -15,29 +15,26 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{ mkDerivation, base, cairo, containers, directory, filepath
-, goatee, qtah, HUnit, lib, mtl, parsec, stdenv
-
-, enableSplitObjs ? null
-, forceParallelBuilding ? false
+{ mkDerivation, base, containers, directory, filepath, goatee
+, hoppy-runtime, HUnit, lib, mtl, parsec, qtah-qt5
 }:
-mkDerivation ({
+mkDerivation {
   pname = "goatee-qt";
-  version = "0.3.1";
+  version = "0.4.0";
   src = ./.;
   isLibrary = true;
   isExecutable = true;
+  enableSeparateDataOutput = true;
   libraryHaskellDepends = [
-    base cairo containers directory filepath goatee mtl parsec qtah
+    base containers directory filepath goatee hoppy-runtime mtl parsec
+    qtah-qt5
   ];
-  executableHaskellDepends = [ base qtah ];
+  executableHaskellDepends = [ base hoppy-runtime qtah-qt5 ];
   testHaskellDepends = [ base HUnit ];
   homepage = "http://khumba.net/projects/goatee";
   description = "A monadic take on a 2,500-year-old board game - Qt UI";
-  license = stdenv.lib.licenses.agpl3;
+  license = lib.licenses.agpl3Plus;
 
-  preConfigure =
-    if forceParallelBuilding
-    then "configureFlags+=\" --ghc-option=-j$NIX_BUILD_CORES\""
-    else null;
-} // lib.filterAttrs (k: v: v != null) { inherit enableSplitObjs; })
+  # The build is broken for profiling; it can't find the Prelude...
+  enableLibraryProfiling = false;
+}

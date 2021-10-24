@@ -15,8 +15,6 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{-# LANGUAGE CPP #-}
-
 -- | Implementation of the main window that contains the game board.
 module Game.Goatee.Ui.Qt.MainWindow (
   MainWindow,
@@ -26,9 +24,6 @@ module Game.Goatee.Ui.Qt.MainWindow (
   myWindow,
   ) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<$>))
-#endif
 import Control.Monad (forM, forM_, join, liftM)
 import qualified Data.Foldable as F
 import Data.Functor (void)
@@ -36,6 +31,7 @@ import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (intersperse)
 import qualified Data.Map as Map
 import Data.Maybe (catMaybes, fromMaybe)
+import Foreign.Hoppy.Runtime (toCppEnum)
 import Game.Goatee.Ui.Qt.Common
 import qualified Game.Goatee.Ui.Qt.Actions as Actions
 import Game.Goatee.Ui.Qt.Actions (Actions)
@@ -212,12 +208,11 @@ create ui = do
   initialize me
 
   onEvent window $ \(keyEvent :: QKeyEvent.QKeyEvent) -> do
-    key <- QKeyEvent.key keyEvent
+    key <- toCppEnum . fromIntegral <$> QKeyEvent.key keyEvent
     mods <- QKeyEvent.modifiers keyEvent
     case undefined of
       -- Escape key with no modifiers: focus the goban.
-      -- TODO Use a symbolic constant.
-      _ | key == 0x01000000 && Qt.fromQtKeyboardModifiers mods == 0 -> do
+      _ | key == Qt.KeyEscape && mods == Qt.noModifier -> do
         -- TODO(Qt) QWidget.setFocus $ Goban.myWidget goban
         return True
       _ -> return False

@@ -15,8 +15,6 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{-# LANGUAGE CPP #-}
-
 -- | A text widget that displays information about the game, including some
 -- overall information, as well as the current board position.
 module Game.Goatee.Ui.Qt.InfoLine (
@@ -26,9 +24,6 @@ module Game.Goatee.Ui.Qt.InfoLine (
   myWidget,
   ) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<$>))
-#endif
 import Game.Goatee.Lib.Board
 import Game.Goatee.Lib.Monad
 import Game.Goatee.Lib.Types

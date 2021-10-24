@@ -15,8 +15,6 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{-# LANGUAGE CPP #-}
-
 -- | The main module for the Qt UI, used by clients of the UI.  Also
 -- implements the UI controller.
 module Game.Goatee.Ui.Qt (
@@ -26,9 +24,6 @@ module Game.Goatee.Ui.Qt (
   startFile,
   ) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<$>), Applicative)
-#endif
 import Control.Concurrent.MVar (MVar, newMVar, takeMVar, readMVar, putMVar, modifyMVar, modifyMVar_)
 import Control.Exception (IOException, catch)
 import Control.Monad (forM_, join, liftM, unless, void, when)
@@ -64,6 +59,7 @@ import Game.Goatee.Ui.Qt.MainWindow (MainWindow)
 import Game.Goatee.Ui.Qt.Tool
 import qualified Graphics.UI.Qtah.Core.QCoreApplication as QCoreApplication
 import qualified Graphics.UI.Qtah.Core.QString as QString
+import Graphics.UI.Qtah.Flags (numToFlags)
 import qualified Graphics.UI.Qtah.Gui.QClipboard as QClipboard
 import qualified Graphics.UI.Qtah.Widgets.QApplication as QApplication
 import qualified Graphics.UI.Qtah.Widgets.QFileDialog as QFileDialog
@@ -385,7 +381,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
             ""
             fileFiltersForSgf
             (nullptr :: QString.QString)
-            (0 :: Int)
+            (numToFlags 0 :: QFileDialog.QFileDialogOptions)
     unless (null path) $ do
       loadResult <- openFile (Just ui) path
       case loadResult of
@@ -421,7 +417,7 @@ instance MonadUiGo go => UiCtrl go (UiCtrlImpl go) where
             ""
             fileFiltersForSgf
             (nullptr :: QString.QString)
-            (0 :: Int)
+            (numToFlags 0 :: QFileDialog.QFileDialogOptions)
     if null path
       then return False
       else do confirm <- confirmSaveIfAlreadyExists ui path

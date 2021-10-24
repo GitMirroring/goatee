@@ -15,8 +15,6 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{-# LANGUAGE CPP #-}
-
 -- | Qt 'Action' definitions.
 module Game.Goatee.Ui.Qt.Actions (
   Actions,
@@ -49,16 +47,13 @@ module Game.Goatee.Ui.Qt.Actions (
   myHelpAboutAction,
   ) where
 
-#if !MIN_VERSION_base(4,8,0)
-import Control.Applicative ((<$>))
-#endif
 import Control.Monad (forM, unless, void, when)
 import qualified Data.Foldable as F
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import qualified Data.Map as Map
 import Data.Map (Map)
 import Data.Maybe (fromMaybe, isJust)
-import Foreign.Hoppy.Runtime (withScopedPtr)
+import Foreign.Hoppy.Runtime (withScopedPtr, toCppEnum)
 import Game.Goatee.Ui.Qt.Common
 import qualified Game.Goatee.Common.Bigfloat as BF
 import Game.Goatee.Lib.Board
@@ -193,28 +188,30 @@ create ui = do
       QSpinBox.setValue widthSpin boardSizeDefault
       QSpinBox.setValue heightSpin boardSizeDefault
 
-      response <- QDialog.exec dialog
-      width <- QSpinBox.value widthSpin
-      height <- QSpinBox.value heightSpin
-      handicap <- QSpinBox.value handicapSpin
-      -- TODO Don't just 'read' here.
-      komi <- BF.fromDouble . read <$> QLineEdit.text komiEdit
-      when (response == fromEnum QDialog.Accepted) $ do
-        ui' <- openNewBoard (Just ui) (Just (width, height))
-        when (komi /= 0) $ doUiGo ui' $ putProperty $ KM komi
-        when (handicap > 0) $ do
-          -- If the board size + handicap configuration is known, then set up the
-          -- board for the handicap, otherwise, leave the user to do it.
-          --
-          -- TODO If the configuration is unknown and handicap >= 2, then maybe
-          -- set HA at least, anyway?
-          let stones = fromMaybe [] $ handicapStones width height handicap
-          unless (null stones) $ do
-            doUiGo ui' $ do
-              putProperty $ HA handicap
-              putProperty $ AB $ coords stones
-              putProperty $ PL White
-            setDirty ui' False
+      connect_ dialog QDialog.finishedSignal $ \response -> do
+        width <- QSpinBox.value widthSpin
+        height <- QSpinBox.value heightSpin
+        handicap <- QSpinBox.value handicapSpin
+        -- TODO Don't just 'read' here.
+        komi <- BF.fromDouble . read <$> QLineEdit.text komiEdit
+        when (toCppEnum (fromIntegral response) == QDialog.Accepted) $ do
+          ui' <- openNewBoard (Just ui) (Just (width, height))
+          when (komi /= 0) $ doUiGo ui' $ putProperty $ KM komi
+          when (handicap > 0) $ do
+            -- If the board size + handicap configuration is known, then set up the
+            -- board for the handicap, otherwise, leave the user to do it.
+            --
+            -- TODO If the configuration is unknown and handicap >= 2, then maybe
+            -- set HA at least, anyway?
+            let stones = fromMaybe [] $ handicapStones width height handicap
+            unless (null stones) $ do
+              doUiGo ui' $ do
+                putProperty $ HA handicap
+                putProperty $ AB $ coords stones
+                putProperty $ PL White
+              setDirty ui' False
+
+      QDialog.open dialog
 
   fileOpenAction <- QAction.newWithTextAndParent "&Open file..." owner
   connect_ fileOpenAction QAction.triggeredSignal $ const $ fileOpen ui
