@@ -15,8 +15,6 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{-# LANGUAGE CPP #-}
-
 module Game.Goatee.Ui.Gtk.Tool.Play (PlayTool, create) where
 
 import Control.Monad (when)

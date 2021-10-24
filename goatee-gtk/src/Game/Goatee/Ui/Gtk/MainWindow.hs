@@ -15,8 +15,6 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{-# LANGUAGE CPP #-}
-
 -- | Implementation of the main window that contains the game board.
 module Game.Goatee.Ui.Gtk.MainWindow (
   MainWindow,

@@ -15,8 +15,6 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{-# LANGUAGE CPP #-}
-
 -- | Constants and data types for property values used in SGF game trees.
 module Game.Goatee.Lib.Types (
   -- * Constants

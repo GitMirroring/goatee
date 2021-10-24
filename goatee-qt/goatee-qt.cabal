@@ -51,8 +51,6 @@ library
         MultiParamTypeClasses
         ScopedTypeVariables
         ViewPatterns
-    other-extensions:
-        CPP
     -- TODO(Qt) This should have -fwarn-unused-do-bind.
     ghc-options: -W -fwarn-incomplete-patterns -dynamic
     hs-source-dirs: src

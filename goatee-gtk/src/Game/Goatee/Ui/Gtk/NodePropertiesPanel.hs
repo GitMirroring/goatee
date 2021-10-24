@@ -15,8 +15,6 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{-# LANGUAGE CPP #-}
-
 -- | A list widget that displays the current node's properties for viewing and editing.
 module Game.Goatee.Ui.Gtk.NodePropertiesPanel (
   NodePropertiesPanel,

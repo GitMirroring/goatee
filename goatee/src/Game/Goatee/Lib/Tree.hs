@@ -15,8 +15,6 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
-{-# LANGUAGE CPP #-}
-
 -- | SGF data structures modelling the hierarchical game tree.
 module Game.Goatee.Lib.Tree (
   Collection(..), CollectionWithDeepEquality(..),

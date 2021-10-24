@@ -55,7 +55,8 @@ library
         LambdaCase
         MultiParamTypeClasses
         UndecidableInstances
-    -- TODO Add extra-extensions: CPP?
+    other-extensions:
+        CPP
     ghc-options: -W -fwarn-incomplete-patterns -fwarn-unused-do-bind
     hs-source-dirs: src
     other-modules:
