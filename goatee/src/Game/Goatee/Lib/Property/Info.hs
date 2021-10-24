@@ -146,7 +146,7 @@ $(defValuedProperty "TE" 'MoveProperty False 'doublePvt)
 -- Markup properties.
 $(defValuedProperty "AR" 'GeneralProperty False 'coordPairListPvt)
 $(defValuedProperty "CR" 'GeneralProperty False 'coordListPvt)
-$(defValuedProperty "DD" 'GeneralProperty True 'coordListPvt)
+$(defValuedProperty "DD" 'GeneralProperty True 'coordElistPvt)
 $(defValuedProperty "LB" 'GeneralProperty False 'labelListPvt)
 $(defValuedProperty "LN" 'GeneralProperty False 'lineListPvt)
 $(defValuedProperty "MA" 'GeneralProperty False 'coordListPvt)
