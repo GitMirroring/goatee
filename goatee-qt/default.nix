@@ -16,8 +16,12 @@
 # along with Goatee.  If not, see <http://www.gnu.org/licenses/>.
 
 { mkDerivation, base, containers, directory, filepath, goatee
-, hoppy-runtime, HUnit, lib, mtl, parsec, qtah-qt5
+, hoppy-runtime, HUnit, lib, mtl, parsec, qt5
+, qtah ? null, qtah-qt5 ? null
 }:
+let
+  qtah' = if qtah != null then qtah else qtah-qt5;
+in
 mkDerivation {
   pname = "goatee-qt";
   version = "0.4.0";
@@ -26,10 +30,9 @@ mkDerivation {
   isExecutable = true;
   enableSeparateDataOutput = true;
   libraryHaskellDepends = [
-    base containers directory filepath goatee hoppy-runtime mtl parsec
-    qtah-qt5
+    base containers directory filepath goatee hoppy-runtime mtl parsec qtah'
   ];
-  executableHaskellDepends = [ base hoppy-runtime qtah-qt5 ];
+  executableHaskellDepends = [ base hoppy-runtime qtah' ];
   testHaskellDepends = [ base HUnit ];
   homepage = "http://khumba.net/projects/goatee";
   description = "A monadic take on a 2,500-year-old board game - Qt UI";
@@ -37,4 +40,7 @@ mkDerivation {
 
   # The build is broken for profiling; it can't find the Prelude...
   enableLibraryProfiling = false;
+  enableSharedExecutables = true;
+
+  buildTools = [ qt5.wrapQtAppsHook ];
 }
