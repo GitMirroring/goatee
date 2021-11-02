@@ -23,13 +23,14 @@ module Game.Goatee.Ui.Qt.Goban (
   myWidget,
   ) where
 
-import Control.Monad ((<=<), liftM, unless, void, when)
+import Control.Monad ((<=<), forM_, liftM, unless, void, when)
 import qualified Data.Foldable as F
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import qualified Data.Map as Map
 import Data.Map (Map)
 import Data.Maybe (fromJust, isJust)
 import Data.Tree (drawTree, unfoldTree)
+import Foreign.Hoppy.Runtime (withScopedPtr)
 import Game.Goatee.Common
 import Game.Goatee.Lib.Board hiding (isValidMove)
 import Game.Goatee.Lib.Monad (
@@ -48,55 +49,22 @@ import Game.Goatee.Lib.Property
 import Game.Goatee.Lib.Tree
 import Game.Goatee.Lib.Types
 import Game.Goatee.Ui.Qt.Common
-import Graphics.Rendering.Cairo (
-  Antialias (AntialiasDefault, AntialiasNone),
-  Render,
-  arc,
-  closePath,
-  deviceToUser,
-  deviceToUserDistance,
-  fill,
-  fillPreserve,
-  liftIO,
-  lineTo,
-  moveTo,
-  paint,
-  paintWithAlpha,
-  popGroupToSource,
-  pushGroup,
-  rectangle,
-  rotate,
-  scale,
-  setAntialias,
-  setLineWidth,
-  setSourceRGB,
-  stroke,
-  translate,
-  userToDevice,
-  userToDeviceDistance,
-  )
-import Graphics.UI.Gtk (
-  DrawingArea,
-  EventMask (ButtonPressMask, LeaveNotifyMask, PointerMotionMask),
-  Modifier (Shift),
-  MouseButton,
-  Widget,
-  buttonPressEvent, buttonReleaseEvent,
-  drawingAreaNew,
-  eventButton, eventCoordinates, eventKeyName, eventModifier,
-  exposeEvent,
-  keyPressEvent,
-  leaveNotifyEvent,
-  motionNotifyEvent,
-  on,
-  renderWithDrawable,
-  toWidget,
-  widgetAddEvents, widgetGetDrawWindow, widgetGetSize, widgetGrabFocus, widgetQueueDraw,
-  widgetSetCanFocus,
-  )
-import System.Glib (glibToString)
-
-{-# ANN module "HLint: ignore Use camelCase" #-}
+import Graphics.UI.Qtah.Core.HRect (HRect (HRect))
+import Graphics.UI.Qtah.Core.HPointF (HPointF (HPointF))
+import qualified Graphics.UI.Qtah.Core.QEvent as QEvent
+import qualified Graphics.UI.Qtah.Core.Types as Qt
+import Graphics.UI.Qtah.Core.Types (QReal)
+import Graphics.UI.Qtah.Event (onEvent)
+import qualified Graphics.UI.Qtah.Gui.HColor as HColor
+import Graphics.UI.Qtah.Gui.HColor (HColor)
+import qualified Graphics.UI.Qtah.Gui.QBrush as QBrush
+import Graphics.UI.Qtah.Gui.QMouseEvent (QMouseEvent)
+import qualified Graphics.UI.Qtah.Gui.QPainter as QPainter
+import Graphics.UI.Qtah.Gui.QPainter (QPainter)
+import Graphics.UI.Qtah.Gui.QPaintEvent (QPaintEvent)
+import qualified Graphics.UI.Qtah.Gui.QPen as QPen
+import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
+import Graphics.UI.Qtah.Widgets.QWidget (QWidget)
 
 -- | If false, then the up and down keys will move toward and away
 -- from the game tree root, and left and right will move between
@@ -128,16 +96,19 @@ keyNavActions =
   ]
 
 boardBgColor :: Rgb
-boardBgColor = rgb255 229 178 58
+boardBgColor = rgb 229 178 58
+
+gridColor :: Rgb
+gridColor = rgb 0 0 0
 
 blackStoneColor :: Rgb
 blackStoneColor = rgb 0 0 0
 
 blackStoneBorderColor :: Rgb
-blackStoneBorderColor = rgb 1 1 1
+blackStoneBorderColor = rgb 255 255 255
 
 whiteStoneColor :: Rgb
-whiteStoneColor = rgb 1 1 1
+whiteStoneColor = rgb 255 255 255
 
 whiteStoneBorderColor :: Rgb
 whiteStoneBorderColor = rgb 0 0 0
@@ -153,26 +124,26 @@ stoneBorderColor color = case color of
   White -> whiteStoneBorderColor
 
 -- | Percentage of coordinate size, in @[0, 1]@.
-stoneBorderThickness :: Double
+stoneBorderThickness :: QReal
 stoneBorderThickness = 0.03
 
 -- | The radius of small circles that are overlaid on points to indicate that
 -- move variations exist.  Percentage of coordinate size, in @[0, 1]@.
-stoneVariationRadius :: Double
+stoneVariationRadius :: QReal
 stoneVariationRadius = 0.15
 
 -- | The width of the border of a variation circle.  Percentage of coordinate
 -- size, in @[0, 1]@.
-stoneVariationBorderThickness :: Double
+stoneVariationBorderThickness :: QReal
 stoneVariationBorderThickness = 0.02
 
 -- | The radius of star points.  Percentage of coordinate size, in @[0, 1]@.
-starPointRadius :: Double
+starPointRadius :: QReal
 starPointRadius = 0.1
 
 -- | The opacity, in @[0, 1]@, of a stone that should be drawn dimmed because of
 -- 'DD'.
-dimmedPointOpacity :: Double
+dimmedPointOpacity :: QReal
 dimmedPointOpacity = 0.3
 
 -- | Returns the color that should be used to draw a 'Mark' on either an empty
@@ -182,17 +153,17 @@ coordAnnotationStrokeColor = maybe blackStoneColor stoneBorderColor
 
 -- | For line and arrow annotations, the width of the line.  1 is the width of a
 -- stone.
-boardAnnotationLineWidth :: Double
+boardAnnotationLineWidth :: QReal
 boardAnnotationLineWidth = 0.08
 
 -- | For arrow annotations, the distance to pull back along the length of a line
 -- before extending at right angles to form the arrowhead.
-boardAnnotationArrowPullback :: Double
+boardAnnotationArrowPullback :: QReal
 boardAnnotationArrowPullback = 0.2
 
 -- | For arrow annotations, the distance to extend away from the baseline in
 -- either direction to form the arrowhead.
-boardAnnotationArrowWidth :: Double
+boardAnnotationArrowWidth :: QReal
 boardAnnotationArrowWidth = 0.1
 
 -- | A GTK widget that renders a Go board.
@@ -201,8 +172,7 @@ boardAnnotationArrowWidth = 0.1
 data Goban ui = Goban
   { myUi :: ui
   , myState :: ViewState
-  , myWidget :: Widget
-  , myDrawingArea :: DrawingArea
+  , myWidget :: QWidget
   , myModesChangedHandler :: IORef (Maybe Registration)
   }
 
@@ -215,26 +185,30 @@ instance UiCtrl go ui => UiView go ui (Goban ui) where
 -- | Creates a 'Goban' for rendering Go boards of the given size.
 create :: UiCtrl go ui => ui -> IO (Goban ui)
 create ui = do
-  drawingArea <- drawingAreaNew
-  widgetSetCanFocus drawingArea True
-  widgetAddEvents drawingArea [LeaveNotifyMask,
-                               ButtonPressMask,
-                               PointerMotionMask]
+  widget <- QWidget.new
 
   state <- viewStateNew
   modesChangedHandler <- newIORef Nothing
 
   let me = Goban { myUi = ui
                  , myState = state
-                 , myWidget = toWidget drawingArea
-                 , myDrawingArea = drawingArea
+                 , myWidget = widget
                  , myModesChangedHandler = modesChangedHandler
                  }
 
-  on drawingArea exposeEvent $ liftIO $ do
+  onEvent widget $ \(_ :: QPaintEvent) -> do
     drawBoard me
     return True
 
+  onEvent widget $ \(event :: QMouseEvent) -> do
+    t <- QEvent.eventType event
+    case t of
+      QEvent.MouseMove ->
+        return True  -- TODO
+      -- TODO Other cases.
+      _ -> return False
+
+  {-
   on drawingArea motionNotifyEvent $ do
     mouseCoord <- fmap Just eventCoordinates
     liftIO $ handleMouseMove me mouseCoord
@@ -277,6 +251,7 @@ create ui = do
            putStrLn $ drawTree $ flip unfoldTree (cursorNode cursor) $ \node ->
              (show $ nodeProperties node, nodeChildren node)
            return True)]
+  -}
 
   initialize me
   return me
@@ -304,9 +279,10 @@ destroy me = do
 
 update :: UiCtrl go ui => Goban ui -> IO ()
 update me = do
-  fireGobanEvent me GobanInvalidate
+  -- TODO fireGobanEvent me GobanInvalidate
   redraw me
 
+{-
 -- | Notifies the active tool that a mouse button was pressed down over the
 -- board.
 handleMouseDown :: UiCtrl go ui => Goban ui -> MouseButton -> (Double, Double) -> IO ()
@@ -334,22 +310,30 @@ fireGobanEvent me event = do
   AnyTool tool <- readTool $ myUi me
   doRedraw <- toolGobanHandleEvent tool event
   when doRedraw $ redraw me
+-}
 
-applyBoardCoordinates :: BoardState -> DrawingArea -> IO (Render ())
-applyBoardCoordinates board drawingArea = do
-  (canvasWidth, canvasHeight) <- return . mapTuple fromIntegral =<< widgetGetSize drawingArea
-
-  let maxStoneWidth = canvasWidth / fromIntegral (boardWidth board)
-      maxStoneHeight = canvasHeight / fromIntegral (boardHeight board)
+applyBoardCoordinates :: BoardState -> QPainter -> Int -> Int -> IO ()
+applyBoardCoordinates board painter widgetWidth widgetHeight = do
+  let boardWidth' = fromIntegral (boardWidth board)
+      boardHeight' = fromIntegral (boardHeight board)
+      -- We've got to subtract 1 here so that we don't run 1 pixel over the edge
+      -- of the canvas along the bounding axis.
+      --
+      -- TODO Do we really need this? ^
+      canvasWidth = fromIntegral widgetWidth - 1 :: QReal
+      canvasHeight = fromIntegral widgetHeight - 1
+      maxStoneWidth = canvasWidth / boardWidth'
+      maxStoneHeight = canvasHeight / boardHeight'
       maxStoneLength = min maxStoneWidth maxStoneHeight
+      marginX = max 0 $ (canvasWidth - boardWidth' * maxStoneLength) / 2
+      marginY = max 0 $ (canvasHeight - boardHeight' * maxStoneLength) / 2
 
-  return $ do
-    -- Set user coordinates so that the top-left stone occupies the rectangle
-    -- from (0,0) to (1,1).
-    when (canvasWidth > canvasHeight) $ translate ((canvasWidth - canvasHeight) / 2) 0
-    when (canvasHeight > canvasWidth) $ translate 0 ((canvasHeight - canvasWidth) / 2)
-    scale maxStoneLength maxStoneLength
+  -- Set user coordinates so that the top-left stone occupies the rectangle
+  -- from (0,0) to (1,1).
+  QPainter.translateRaw painter marginX marginY
+  QPainter.scaleRaw painter maxStoneLength maxStoneLength
 
+{-
 -- | Takes a GTK coordinate and, using a Cairo rendering context, returns the
 -- corresponding board coordinate, or @Nothing@ if the GTK coordinate is not
 -- over the board.
@@ -367,16 +351,60 @@ gtkToBoardCoordinates me (x, y) = do
               by < 0 || by >= boardHeight board
            then Nothing
            else Just result
+-}
 
 -- | Schedules the goban to repaint.
 redraw :: UiCtrl go ui => Goban ui -> IO ()
-redraw = widgetQueueDraw . myDrawingArea
+redraw = QWidget.update . myWidget
 
 -- | Fully redraws the board based on the current controller and UI state.
 drawBoard :: UiCtrl go ui => Goban ui -> IO ()
 drawBoard me = do
   let ui = myUi me
-      drawingArea = myDrawingArea me
+      widget = myWidget me
+
+  cursor <- readCursor ui
+  modes <- readModes ui
+  AnyTool tool <- readTool ui
+
+  board <- toolGobanRenderGetBoard tool cursor
+
+  withScopedPtr (QPainter.newWithDevice widget) $ \painter -> do
+    QPainter.setRenderHint painter QPainter.HighQualityAntialiasing
+
+    widgetWidth <- QWidget.width widget
+    widgetHeight <- QWidget.height widget
+    QPainter.fillRectWithColor painter (HRect 0 0 widgetWidth widgetHeight) boardBgColor
+
+    applyBoardCoordinates board painter widgetWidth widgetHeight
+
+    withScopedPtr (QPen.newWithColor gridColor) $ \pen -> do
+      QPen.setWidth pen 2
+      QPen.setCosmetic pen True
+      QPainter.setPen painter pen
+    withScopedPtr (QBrush.newWithColor (rgb 255 255 255)) $ \brush ->
+      QPainter.setBrush painter brush
+    forM_ [0..(max (boardWidth board) (boardHeight board))] $ \i -> do
+      let x = min i (boardWidth board - 1)
+          y = min i (boardHeight board - 1)
+          x' = fromIntegral x :: QReal
+          y' = fromIntegral y :: QReal
+      when (y > 0 && y < boardHeight board - 1) $
+        drawStone painter White x y
+      when (y > 0) $
+        drawStone painter Black x (y - 1)
+      when (y < boardHeight board - 1) $
+        drawStone painter Black x (y + 1)
+
+    return ()
+
+{-
+-- | Fully redraws the board based on the current controller and UI state.
+drawBoard :: UiCtrl go ui => Goban ui -> IO ()
+drawBoard me = do
+  let ui = myUi me
+      widget = myWidget me
+
   cursor <- readCursor ui
   modes <- readModes ui
   AnyTool tool <- readTool ui
@@ -546,17 +574,24 @@ drawGrid board gridWidth gridBorderWidth x y = do
   lineTo cx gridY1
   stroke
   setAntialias AntialiasDefault
+-}
 
 -- | Draws a stone from @(0, 0)@ to @(1, 1)@ in user coordinates.
-drawStone :: Color -> Render ()
-drawStone color = do
-  arc 0.5 0.5 (0.5 - stoneBorderThickness / 2) 0 pi_2
-  setRgb $ stoneColor color
-  fillPreserve
-  setLineWidth stoneBorderThickness
-  setRgb $ stoneBorderColor color
-  stroke
+drawStone :: QPainter -> Color -> Int -> Int -> IO ()
+drawStone painter color x y = do
+  withScopedPtr (QPen.newWithColor $ stoneBorderColor color) $ \pen -> do
+    QPen.setWidthF pen stoneBorderThickness
+    QPainter.setPen painter pen
+  withScopedPtr (QBrush.newWithColor $ stoneColor color) $ \brush ->
+    QPainter.setBrush painter brush
 
+  let x' = fromIntegral x :: QReal
+      y' = fromIntegral y :: QReal
+  QPainter.drawEllipsePointF painter
+    (HPointF (x' + 0.5) (y' + 0.5))
+    (0.5 - stoneBorderThickness / 2) (0.5 - stoneBorderThickness / 2)
+
+{-
 -- | Draws a dot to indicate that the current point is a star point.
 drawStar :: Render ()
 drawStar = do
@@ -700,3 +735,9 @@ pi_0_75, pi_1_75, pi_2 :: Floating a => a
 pi_0_75 = pi * 0.75
 pi_1_75 = pi * 1.75
 pi_2 = pi * 2
+-}
+
+type Rgb = HColor
+
+rgb :: Int -> Int -> Int -> HColor
+rgb r g b = HColor.Rgb r g b 255

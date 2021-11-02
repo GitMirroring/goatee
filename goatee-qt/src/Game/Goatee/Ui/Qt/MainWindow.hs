@@ -37,8 +37,8 @@ import qualified Game.Goatee.Ui.Qt.Actions as Actions
 import Game.Goatee.Ui.Qt.Actions (Actions)
 import qualified Game.Goatee.Ui.Qt.GamePropertiesPanel as GamePropertiesPanel
 import Game.Goatee.Ui.Qt.GamePropertiesPanel (GamePropertiesPanel)
--- TODO(Qt) import qualified Game.Goatee.Ui.Qt.Goban as Goban
--- TODO(Qt) import Game.Goatee.Ui.Qt.Goban (Goban)
+import qualified Game.Goatee.Ui.Qt.Goban as Goban
+import Game.Goatee.Ui.Qt.Goban (Goban)
 import qualified Game.Goatee.Ui.Qt.InfoLine as InfoLine
 import Game.Goatee.Ui.Qt.InfoLine (InfoLine)
 -- TODO(Qt) import qualified Game.Goatee.Ui.Qt.NodePropertiesPanel as NodePropertiesPanel
@@ -65,7 +65,7 @@ data MainWindow ui = MainWindow
   , myWindow :: QMainWindow.QMainWindow
   , myActions :: Actions ui
   , myInfoLine :: InfoLine ui
-  -- TODO(Qt) , myGoban :: Goban ui
+  , myGoban :: Goban ui
   , myPlayPanel :: PlayPanel ui
   , myGamePropertiesPanel :: GamePropertiesPanel ui
   -- TODO(Qt) , myNodePropertiesPanel :: NodePropertiesPanel ui
@@ -176,9 +176,8 @@ create ui = do
   -- TODO Set the splitter's initial position.
   --panedSetPosition hPaned 400 -- (truncate (fromIntegral hPanedMax * 0.8))
 
-  -- TODO(Qt) goban <- Goban.create ui
-  -- TODO(Qt) QSplitter.addWidget splitter $ Goban.myWidget goban
-  QSplitter.addWidget splitter =<< QWidget.new  -- TODO(Qt) Add the goban instead.
+  goban <- Goban.create ui
+  QSplitter.addWidget splitter $ Goban.myWidget goban
 
   controlsTabs <- QTabWidget.new
   QSplitter.addWidget splitter controlsTabs
@@ -197,7 +196,7 @@ create ui = do
                       , myWindow = window
                       , myActions = actions
                       , myInfoLine = infoLine
-                      -- TODO(Qt) , myGoban = goban
+                      , myGoban = goban
                       , myPlayPanel = playPanel
                       , myGamePropertiesPanel = gamePropertiesPanel
                       -- TODO(Qt) , myNodePropertiesPanel = nodePropertiesPanel
@@ -213,7 +212,7 @@ create ui = do
     case undefined of
       -- Escape key with no modifiers: focus the goban.
       _ | key == Qt.KeyEscape && mods == Qt.noModifier -> do
-        -- TODO(Qt) QWidget.setFocus $ Goban.myWidget goban
+        QWidget.setFocus $ Goban.myWidget goban
         return True
       _ -> return False
 
@@ -221,7 +220,7 @@ create ui = do
     fileClose ui
     return True
 
-  -- TODO(Qt) QWidget.setFocus $ Goban.myWidget goban
+  QWidget.setFocus $ Goban.myWidget goban
 
   return me
 
@@ -239,7 +238,7 @@ destroy :: UiCtrl go ui => MainWindow ui -> IO ()
 destroy me = do
   Actions.destroy $ myActions me
   InfoLine.destroy $ myInfoLine me
-  -- TODO(Qt) Goban.destroy $ myGoban me
+  Goban.destroy $ myGoban me
   PlayPanel.destroy $ myPlayPanel me
   GamePropertiesPanel.destroy $ myGamePropertiesPanel me
   -- TODO(Qt) NodePropertiesPanel.destroy $ myNodePropertiesPanel me

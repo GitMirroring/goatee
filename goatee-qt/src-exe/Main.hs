@@ -19,7 +19,7 @@ module Main (main) where
 
 import Control.Monad (void)
 import Foreign.Hoppy.Runtime (withScopedPtr)
-import Game.Goatee.Ui.Qt
+import Game.Goatee.Ui.Qt (StdUiCtrlImpl, startFile, startNewBoard)
 import qualified Graphics.UI.Qtah.Core.QCoreApplication as QCoreApplication
 import qualified Graphics.UI.Qtah.Widgets.QApplication as QApplication
 import System.Environment (getArgs)
