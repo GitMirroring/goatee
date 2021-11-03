@@ -58,11 +58,13 @@ import Graphics.UI.Qtah.Event (onEvent)
 import qualified Graphics.UI.Qtah.Gui.HColor as HColor
 import Graphics.UI.Qtah.Gui.HColor (HColor)
 import qualified Graphics.UI.Qtah.Gui.QBrush as QBrush
+import Graphics.UI.Qtah.Gui.QBrush (QBrush)
 import Graphics.UI.Qtah.Gui.QMouseEvent (QMouseEvent)
 import qualified Graphics.UI.Qtah.Gui.QPainter as QPainter
 import Graphics.UI.Qtah.Gui.QPainter (QPainter)
 import Graphics.UI.Qtah.Gui.QPaintEvent (QPaintEvent)
 import qualified Graphics.UI.Qtah.Gui.QPen as QPen
+import Graphics.UI.Qtah.Gui.QPen (QPen)
 import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 import Graphics.UI.Qtah.Widgets.QWidget (QWidget)
 
@@ -369,47 +371,6 @@ drawBoard me = do
 
   board <- toolGobanRenderGetBoard tool cursor
 
-  withScopedPtr (QPainter.newWithDevice widget) $ \painter -> do
-    QPainter.setRenderHint painter QPainter.HighQualityAntialiasing
-
-    widgetWidth <- QWidget.width widget
-    widgetHeight <- QWidget.height widget
-    QPainter.fillRectWithColor painter (HRect 0 0 widgetWidth widgetHeight) boardBgColor
-
-    applyBoardCoordinates board painter widgetWidth widgetHeight
-
-    withScopedPtr (QPen.newWithColor gridColor) $ \pen -> do
-      QPen.setWidth pen 2
-      QPen.setCosmetic pen True
-      QPainter.setPen painter pen
-    withScopedPtr (QBrush.newWithColor (rgb 255 255 255)) $ \brush ->
-      QPainter.setBrush painter brush
-    forM_ [0..(max (boardWidth board) (boardHeight board))] $ \i -> do
-      let x = min i (boardWidth board - 1)
-          y = min i (boardHeight board - 1)
-          x' = fromIntegral x :: QReal
-          y' = fromIntegral y :: QReal
-      when (y > 0 && y < boardHeight board - 1) $
-        drawStone painter White x y
-      when (y > 0) $
-        drawStone painter Black x (y - 1)
-      when (y < boardHeight board - 1) $
-        drawStone painter Black x (y + 1)
-
-    return ()
-
-{-
--- | Fully redraws the board based on the current controller and UI state.
-drawBoard :: UiCtrl go ui => Goban ui -> IO ()
-drawBoard me = do
-  let ui = myUi me
-      widget = myWidget me
-
-  cursor <- readCursor ui
-  modes <- readModes ui
-  AnyTool tool <- readTool ui
-
-  board <- toolGobanRenderGetBoard tool cursor
   let variationMode = rootInfoVariationMode $ gameInfoRootInfo $ boardGameInfo $ cursorBoard cursor
 
       variations :: [(Coord, Color)]
@@ -450,7 +411,7 @@ drawBoard me = do
                              else state { coordStone = color }
 
   -- The state of the board's points, with all data for rendering.
-  renderedCoords <-
+  renderedCoords :: [[RenderedCoord]] <-
     toolGobanRenderModifyCoords tool board $
     -- Add current moves.
     (flip .)
@@ -470,73 +431,102 @@ drawBoard me = do
            boardCoordStates board)
           variations
 
-  drawWindow <- widgetGetDrawWindow drawingArea
-  changeCoords <- applyBoardCoordinates board drawingArea
-  renderWithDrawable drawWindow $ do
-    changeCoords
+  withScopedPtr (QPainter.newWithDevice widget) $ \painter ->
+    withDrawingImplements $ \implements -> do
+
+    -- Start with antialiasing on.  Individual draw* methods will override this
+    -- and not restore it, so it is up to each draw* method to set antialiasing
+    -- on or off as it wants.
+    QPainter.setRenderHint painter QPainter.Antialiasing
 
     -- Fill the background a nice woody shade.
-    setRgb boardBgColor
-    paint
+    widgetWidth <- QWidget.width widget
+    widgetHeight <- QWidget.height widget
+    QPainter.fillRectWithColor painter (HRect 0 0 widgetWidth widgetHeight) boardBgColor
 
-    -- Draw the grid and all points.
-    gridLineWidth <- fst <$> deviceToUserDistance 1 0
+    -- Switch to a coordinate system convenient for drawing the board.
+    applyBoardCoordinates board painter widgetWidth widgetHeight
 
-    let drawCoord' = drawCoord board gridLineWidth (gridLineWidth * 2)
-
-    -- First draw points that are visible and not dimmed.
     forIndexM_ renderedCoords $ \y row ->
       forIndexM_ row $ \x renderedCoord -> do
         let coord = renderedCoordState renderedCoord
-        when (coordVisible coord && not (coordDimmed coord)) $
-          drawCoord' x y renderedCoord
+        -- TODO Handle dimmed coordinates.
+        when (coordVisible coord) $
+          drawCoord painter implements board x y renderedCoord
 
-    -- Then draw visible but dimmed points.  This is performed under a single
-    -- Cairo group for performance reasons.  (Having a group for each dimmed
-    -- point is *really* slow with a board full of dimmed points.)
-    pushGroup
-    forIndexM_ renderedCoords $ \y row ->
-      forIndexM_ row $ \x renderedCoord -> do
-        let coord = renderedCoordState renderedCoord
-        when (coordVisible coord && coordDimmed coord) $
-          drawCoord' x y renderedCoord
-    popGroupToSource
-    paintWithAlpha dimmedPointOpacity
+    -- TODO Draw non-CoordState-based annotations.
 
-    -- Draw non-CoordState-based annotations.
-    unless (null (boardLines board) && null (boardArrows board)) $ do
-      setSourceRGB 0 0 0
-      setLineWidth boardAnnotationLineWidth
-      mapM_ (uncurry drawLine . lineToPair) $ boardLines board
-      mapM_ (uncurry drawArrow) $ boardArrows board
   return ()
 
+data DrawingImplements = DrawingImplements
+  { gridPen :: QPen
+  , gridBorderPen :: QPen
+  , starPen :: QPen
+  , starBrush :: QBrush
+  , stonePen :: Color -> QPen
+  , stoneBrush :: Color -> QBrush
+  }
+
+withDrawingImplements :: (DrawingImplements -> IO a) -> IO a
+withDrawingImplements action =
+  withScopedPtr (QPen.newWithColor gridColor) $ \gridPen ->
+  withScopedPtr (QPen.newWithColor gridColor) $ \gridBorderPen ->
+  withScopedPtr (QPen.newWithColor gridColor) $ \starPen ->
+  withScopedPtr (QBrush.newWithColor gridColor) $ \starBrush ->
+  withScopedPtr (QPen.newWithColor $ stoneBorderColor Black) $ \blackStonePen ->
+  withScopedPtr (QPen.newWithColor $ stoneBorderColor White) $ \whiteStonePen ->
+  withScopedPtr (QBrush.newWithColor $ stoneColor Black) $ \blackStoneBrush ->
+  withScopedPtr (QBrush.newWithColor $ stoneColor White) $ \whiteStoneBrush -> do
+    QPen.setCosmetic gridPen True
+    QPen.setCosmetic gridBorderPen True
+    QPen.setWidth gridPen 1
+    QPen.setWidth gridBorderPen 2
+    QPen.setWidth starPen 0
+    QPen.setWidthF blackStonePen stoneBorderThickness
+    QPen.setWidthF whiteStonePen stoneBorderThickness
+
+    let implements = DrawingImplements
+          { gridPen = gridPen
+          , gridBorderPen = gridBorderPen
+          , starPen = starPen
+          , starBrush = starBrush
+          , stonePen = \color -> case color of
+              Black -> blackStonePen
+              White -> whiteStonePen
+          , stoneBrush = \color -> case color of
+              Black -> blackStoneBrush
+              White -> whiteStoneBrush
+          }
+
+    action implements
+
 -- | Draws a single point on the board.
-drawCoord :: BoardState
+drawCoord :: QPainter
+          -> DrawingImplements
+          -> BoardState
              -- ^ The board being drawn.
-          -> Double
-             -- ^ The pixel width of the grid in the board's interior.
-          -> Double
-             -- ^ The pixel width of the grid on the board's border.
           -> Int
              -- ^ The x-index of the point to be drawn.
           -> Int
              -- ^ The y-index of the point to be drawn.
           -> RenderedCoord
              -- ^ The point to be drawn.
-          -> Render ()
-drawCoord board gridWidth gridBorderWidth x y renderedCoord = do
+          -> IO ()
+drawCoord painter implements board x y renderedCoord = do
   let x' = fromIntegral x
       y' = fromIntegral y
       coord = renderedCoordState renderedCoord
       current = renderedCoordCurrent renderedCoord
       variation = renderedCoordVariation renderedCoord
   -- Translate the grid so that we can draw the stone from (0,0) to (1,1).
-  translate x' y'
+  QPainter.translateRaw painter x' y'
   -- Draw the grid, stone or star (if present), and mark (if present).
-  drawGrid board gridWidth gridBorderWidth x y
-  maybe (when (coordStar coord) drawStar) drawStone $ coordStone coord
-  maybe (return ()) (drawMark $ coordStone coord) $ coordMark coord
+  maybe (do drawGrid painter implements board x y
+            when (coordStar coord) $ drawStar painter implements)
+        (\color -> drawStone painter implements color) $
+    coordStone coord
+  -- TODO maybe (return ()) (drawMark $ coordStone coord) $ coordMark coord
+  {- TODO
   case (current, variation) of
     -- With @VariationMode ShowChildVariations True@, this is the case of an
     -- immediately recaptured ko.  With @ShowCurrentVariations@ and a valid SGF
@@ -546,12 +536,13 @@ drawCoord board gridWidth gridBorderWidth x y renderedCoord = do
     (True, _) -> drawCurrent False
     (_, Just variation') -> drawVariation variation' False
     _ -> return ()
+  -}
   -- Restore the coordinate system for the next stone.
-  translate (-x') (-y')
+  QPainter.translateRaw painter (-x') (-y')
 
 -- | Draws the gridlines for a single point on the board.
-drawGrid :: BoardState -> Double -> Double -> Int -> Int -> Render ()
-drawGrid board gridWidth gridBorderWidth x y = do
+drawGrid :: QPainter -> DrawingImplements -> BoardState -> Int -> Int -> IO ()
+drawGrid painter implements board x y = do
   -- Draw the grid.
   let atLeft = x == 0
       atTop = y == 0
@@ -561,40 +552,46 @@ drawGrid board gridWidth gridBorderWidth x y = do
       gridY0 = if atTop then 0.5 else 0
       gridX1 = if atRight then 0.5 else 1
       gridY1 = if atBottom then 0.5 else 1
-  (cx, cy) <- roundToPixels 0.5 0.5
-  -- Temporarily disable antialiasing.  We want grid lines to be sharp.
-  setAntialias AntialiasNone
-  setSourceRGB 0 0 0
-  setLineWidth $ if atTop || atBottom then gridBorderWidth else gridWidth
-  moveTo gridX0 cy
-  lineTo gridX1 cy
-  stroke
-  setLineWidth $ if atLeft || atRight then gridBorderWidth else gridWidth
-  moveTo cx gridY0
-  lineTo cx gridY1
-  stroke
-  setAntialias AntialiasDefault
--}
+
+  -- Disable antialiasing for sharp grid lines.
+  QPainter.setRenderHintTo painter QPainter.Antialiasing False
+
+  -- Draw the horizontal line.
+  QPainter.setPen painter $
+    (if atTop || atBottom then gridBorderPen else gridPen) implements
+  QPainter.drawLinePointF painter (HPointF gridX0 0.5) (HPointF gridX1 0.5)
+
+  -- Draw the vertical line.
+  QPainter.setPen painter $
+    (if atLeft || atRight then gridBorderPen else gridPen) implements
+  QPainter.drawLinePointF painter (HPointF 0.5 gridY0) (HPointF 0.5 gridY1)
 
 -- | Draws a stone from @(0, 0)@ to @(1, 1)@ in user coordinates.
-drawStone :: QPainter -> Color -> Int -> Int -> IO ()
-drawStone painter color x y = do
-  withScopedPtr (QPen.newWithColor $ stoneBorderColor color) $ \pen -> do
-    QPen.setWidthF pen stoneBorderThickness
-    QPainter.setPen painter pen
-  withScopedPtr (QBrush.newWithColor $ stoneColor color) $ \brush ->
-    QPainter.setBrush painter brush
+drawStone :: QPainter -> DrawingImplements -> Color -> IO ()
+drawStone painter implements color = do
+  -- Use antialiasing for smooth stones.
+  QPainter.setRenderHint painter QPainter.Antialiasing
 
-  let x' = fromIntegral x :: QReal
-      y' = fromIntegral y :: QReal
+  QPainter.setPen painter $ stonePen implements color
+  QPainter.setBrush painter $ stoneBrush implements color
+
   QPainter.drawEllipsePointF painter
-    (HPointF (x' + 0.5) (y' + 0.5))
+    (HPointF 0.5 0.5)
     (0.5 - stoneBorderThickness / 2) (0.5 - stoneBorderThickness / 2)
 
-{-
 -- | Draws a dot to indicate that the current point is a star point.
-drawStar :: Render ()
-drawStar = do
+drawStar :: QPainter -> DrawingImplements -> IO ()
+drawStar painter implements = do
+  QPainter.setRenderHint painter QPainter.Antialiasing
+
+  QPainter.setPen painter $ starPen implements
+  QPainter.setBrush painter $ starBrush implements
+
+  QPainter.drawEllipsePointF painter (HPointF 0.5 0.5) starPointRadius starPointRadius
+
+  -- TODO Switch to aliased rendering if the canvas is small enough; see the old
+  -- goatee-gtk logic below.
+{-
   setSourceRGB 0 0 0
   -- This seems to be a decent point to transition from an antialiased star to
   -- an aliased star (well, box), balancing transitioning too early (having a
