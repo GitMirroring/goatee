@@ -48,6 +48,7 @@ library
         FlexibleInstances
         FunctionalDependencies
         GeneralizedNewtypeDeriving
+        LambdaCase
         MultiParamTypeClasses
         ScopedTypeVariables
         ViewPatterns

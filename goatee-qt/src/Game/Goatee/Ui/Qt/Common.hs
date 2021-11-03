@@ -66,13 +66,11 @@ import Game.Goatee.Lib.Monad
 import Game.Goatee.Lib.Parser
 import Game.Goatee.Lib.Tree
 import Game.Goatee.Lib.Types
+import Graphics.UI.Qtah.Core.Types (QtMouseButton)
 import qualified Graphics.UI.Qtah.Widgets.QMessageBox as QMessageBox
 import qualified Graphics.UI.Qtah.Widgets.QMainWindow as QMainWindow
 import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 import System.FilePath (takeFileName)
-
---TODO
-type MouseButton = Int
 
 -- | A class for monads that provide the features required to be used with a
 -- 'UiCtrl'.  The type must have a 'MonadGo' instance and also provide access to
@@ -618,7 +616,7 @@ data ToolGobanState =
   ToolGobanHovering (Maybe Coord)
   -- ^ There is no click in process.  The mouse is over the point on the board,
   -- if present.
-  | ToolGobanDragging MouseButton (Maybe Coord) (Maybe Coord)
+  | ToolGobanDragging QtMouseButton (Maybe Coord) (Maybe Coord)
     -- ^ There is a click in progress.  The given button was pressed down, over
     -- the first board point if present, and is currently over the second board
     -- point if present, or elsewhere if absent.
@@ -653,9 +651,9 @@ data GobanEvent =
   GobanMouseMove (Maybe Coord)
   -- ^ The mouse was moved over the goban.  The 'Coord' is the current mouse
   -- location, or nothing if the mouse is not currently over a board point.
-  | GobanClickStart MouseButton (Maybe Coord)
+  | GobanClickStart QtMouseButton (Maybe Coord)
     -- ^ A mouse button was pressed down, over the given board point if present.
-  | GobanClickFinish MouseButton (Maybe Coord)
+  | GobanClickFinish QtMouseButton (Maybe Coord)
     -- ^ A mouse button was released, over the given point if present.
   | GobanInvalidate
     -- ^ The tool should invalidate cached state, abandon any existing drag, and

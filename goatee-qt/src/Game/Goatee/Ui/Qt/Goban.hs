@@ -52,19 +52,23 @@ import Game.Goatee.Ui.Qt.Common
 import Graphics.UI.Qtah.Core.HRect (HRect (HRect))
 import Graphics.UI.Qtah.Core.HPointF (HPointF (HPointF))
 import qualified Graphics.UI.Qtah.Core.QEvent as QEvent
+import Graphics.UI.Qtah.Core.QEvent (QEvent)
 import qualified Graphics.UI.Qtah.Core.Types as Qt
+import Graphics.UI.Qtah.Core.Types (QtMouseButton)
 import Graphics.UI.Qtah.Core.Types (QReal)
 import Graphics.UI.Qtah.Event (onEvent)
 import qualified Graphics.UI.Qtah.Gui.HColor as HColor
 import Graphics.UI.Qtah.Gui.HColor (HColor)
 import qualified Graphics.UI.Qtah.Gui.QBrush as QBrush
 import Graphics.UI.Qtah.Gui.QBrush (QBrush)
+import qualified Graphics.UI.Qtah.Gui.QMouseEvent as QMouseEvent
 import Graphics.UI.Qtah.Gui.QMouseEvent (QMouseEvent)
 import qualified Graphics.UI.Qtah.Gui.QPainter as QPainter
 import Graphics.UI.Qtah.Gui.QPainter (QPainter)
 import Graphics.UI.Qtah.Gui.QPaintEvent (QPaintEvent)
 import qualified Graphics.UI.Qtah.Gui.QPen as QPen
 import Graphics.UI.Qtah.Gui.QPen (QPen)
+import qualified Graphics.UI.Qtah.Gui.QTransform as QTransform
 import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 import Graphics.UI.Qtah.Widgets.QWidget (QWidget)
 
@@ -188,6 +192,7 @@ instance UiCtrl go ui => UiView go ui (Goban ui) where
 create :: UiCtrl go ui => ui -> IO (Goban ui)
 create ui = do
   widget <- QWidget.new
+  QWidget.setMouseTracking widget True
 
   state <- viewStateNew
   modesChangedHandler <- newIORef Nothing
@@ -198,40 +203,44 @@ create ui = do
                  , myModesChangedHandler = modesChangedHandler
                  }
 
+  -- Event handlers are fired in order opposite to registration order, so by
+  -- registering this super-generic handler first, the more specific handlers
+  -- below will actually get a chance to handle events before falling back to
+  -- this one.
+  onEvent widget $ \(event :: QEvent) ->
+    QEvent.eventType event >>= \case
+      QEvent.Leave -> handleMouseMove me Nothing >> return True
+      _ -> return False
+
   onEvent widget $ \(_ :: QPaintEvent) -> do
     drawBoard me
     return True
 
-  onEvent widget $ \(event :: QMouseEvent) -> do
-    t <- QEvent.eventType event
-    case t of
-      QEvent.MouseMove ->
-        return True  -- TODO
-      -- TODO Other cases.
+  onEvent widget $ \(event :: QMouseEvent) ->
+    QEvent.eventType event >>= \case
+      QEvent.MouseButtonPress -> do
+        button <- QMouseEvent.button event
+        x <- QMouseEvent.x event
+        y <- QMouseEvent.y event
+        handleMouseDown me button (x, y)
+        return True
+
+      QEvent.MouseButtonRelease -> do
+        button <- QMouseEvent.button event
+        x <- QMouseEvent.x event
+        y <- QMouseEvent.y event
+        handleMouseUp me button (x, y)
+        return True
+
+      QEvent.MouseMove -> do
+        x <- QMouseEvent.x event
+        y <- QMouseEvent.y event
+        handleMouseMove me $ Just (x, y)
+        return True
+
       _ -> return False
 
   {-
-  on drawingArea motionNotifyEvent $ do
-    mouseCoord <- fmap Just eventCoordinates
-    liftIO $ handleMouseMove me mouseCoord
-    return True
-
-  on drawingArea leaveNotifyEvent $ do
-    liftIO $ handleMouseMove me Nothing
-    return True
-
-  on drawingArea buttonPressEvent $ do
-    mouseButton <- eventButton
-    mouseCoord <- eventCoordinates
-    liftIO $ handleMouseDown me mouseButton mouseCoord
-    return True
-
-  on drawingArea buttonReleaseEvent $ do
-    mouseButton <- eventButton
-    mouseCoord <- eventCoordinates
-    liftIO $ handleMouseUp me mouseButton mouseCoord
-    return True
-
   on drawingArea keyPressEvent $ do
     key <- glibToString <$> eventKeyName
     mods <- eventModifier
@@ -269,9 +278,7 @@ initialize me = do
     ]
   writeIORef (myModesChangedHandler me) =<<
     liftM Just (registerModesChangedHandler ui "Goban" $ \_ _ -> update me)
-  -- TODO Need to update the hover state's validity on cursor and tool (mode?)
-  -- changes.
-  --update me
+  update me
 
 destroy :: UiCtrl go ui => Goban ui -> IO ()
 destroy me = do
@@ -281,29 +288,28 @@ destroy me = do
 
 update :: UiCtrl go ui => Goban ui -> IO ()
 update me = do
-  -- TODO fireGobanEvent me GobanInvalidate
+  fireGobanEvent me GobanInvalidate
   redraw me
 
-{-
 -- | Notifies the active tool that a mouse button was pressed down over the
 -- board.
-handleMouseDown :: UiCtrl go ui => Goban ui -> MouseButton -> (Double, Double) -> IO ()
+handleMouseDown :: UiCtrl go ui => Goban ui -> QtMouseButton -> (Int, Int) -> IO ()
 handleMouseDown me mouseButton mouseCoord = do
-  widgetGrabFocus $ myDrawingArea me
-  maybeCoord <- gtkToBoardCoordinates me mouseCoord
+  QWidget.setFocus $ myWidget me  -- TODO Pass Qt.MouseFocusReason here.
+  maybeCoord <- screenToBoardCoordinates me mouseCoord
   fireGobanEvent me $ GobanClickStart mouseButton maybeCoord
 
 -- | Notifies the active tool that a mouse click or drag that started with the
 -- mouse being pressed down over the board has completed.
-handleMouseUp :: UiCtrl go ui => Goban ui -> MouseButton -> (Double, Double) -> IO ()
+handleMouseUp :: UiCtrl go ui => Goban ui -> QtMouseButton -> (Int, Int) -> IO ()
 handleMouseUp me mouseButton mouseCoord = do
-  maybeCoord <- gtkToBoardCoordinates me mouseCoord
+  maybeCoord <- screenToBoardCoordinates me mouseCoord
   fireGobanEvent me $ GobanClickFinish mouseButton maybeCoord
 
 -- | notifies the active tool that the mouse has moved over the board.
-handleMouseMove :: UiCtrl go ui => Goban ui -> Maybe (Double, Double) -> IO ()
+handleMouseMove :: UiCtrl go ui => Goban ui -> Maybe (Int, Int) -> IO ()
 handleMouseMove me maybeMouseCoord = do
-  maybeCoord <- maybe (return Nothing) (gtkToBoardCoordinates me) maybeMouseCoord
+  maybeCoord <- maybe (return Nothing) (screenToBoardCoordinates me) maybeMouseCoord
   fireGobanEvent me $ GobanMouseMove maybeCoord
 
 -- | Sends an event to the active tool.
@@ -312,10 +318,9 @@ fireGobanEvent me event = do
   AnyTool tool <- readTool $ myUi me
   doRedraw <- toolGobanHandleEvent tool event
   when doRedraw $ redraw me
--}
 
-applyBoardCoordinates :: BoardState -> QPainter -> Int -> Int -> IO ()
-applyBoardCoordinates board painter widgetWidth widgetHeight = do
+applyBoardCoordinates :: QPainter -> BoardState -> Int -> Int -> IO ()
+applyBoardCoordinates painter board widgetWidth widgetHeight = do
   let boardWidth' = fromIntegral (boardWidth board)
       boardHeight' = fromIntegral (boardHeight board)
       -- We've got to subtract 1 here so that we don't run 1 pixel over the edge
@@ -335,25 +340,44 @@ applyBoardCoordinates board painter widgetWidth widgetHeight = do
   QPainter.translateRaw painter marginX marginY
   QPainter.scaleRaw painter maxStoneLength maxStoneLength
 
-{-
--- | Takes a GTK coordinate and, using a Cairo rendering context, returns the
--- corresponding board coordinate, or @Nothing@ if the GTK coordinate is not
--- over the board.
-gtkToBoardCoordinates :: UiCtrl go ui => Goban ui -> (Double, Double) -> IO (Maybe (Int, Int))
-gtkToBoardCoordinates me (x, y) = do
+-- | Takes a screen coordinate and returns the corresponding board coordinate,
+-- or @Nothing@ if the screen coordinate is not over a square on the board.
+screenToBoardCoordinates :: UiCtrl go ui => Goban ui -> (Int, Int) -> IO (Maybe (Int, Int))
+screenToBoardCoordinates me (x, y) = do
   let ui = myUi me
-      drawingArea = myDrawingArea me
+      widget = myWidget me
   board <- cursorBoard <$> readCursor ui
-  drawWindow <- widgetGetDrawWindow drawingArea
-  changeCoords <- applyBoardCoordinates board drawingArea
-  result@(bx, by) <- fmap (mapTuple floor) $
-                     renderWithDrawable drawWindow $
-                     changeCoords >> deviceToUser x y
-  return $ if bx < 0 || bx >= boardWidth board ||
-              by < 0 || by >= boardHeight board
+  widgetWidth <- QWidget.width widget
+  widgetHeight <- QWidget.height widget
+
+  -- TODO Don't just copy this from 'applyBoardCoordinates'.
+  let boardWidth' = fromIntegral (boardWidth board)
+      boardHeight' = fromIntegral (boardHeight board)
+      -- We've got to subtract 1 here so that we don't run 1 pixel over the edge
+      -- of the canvas along the bounding axis.
+      --
+      -- TODO Do we really need this? ^
+      canvasWidth = fromIntegral widgetWidth - 1 :: QReal
+      canvasHeight = fromIntegral widgetHeight - 1
+      maxStoneWidth = canvasWidth / boardWidth'
+      maxStoneHeight = canvasHeight / boardHeight'
+      maxStoneLength = min maxStoneWidth maxStoneHeight
+      marginX = max 0 $ (canvasWidth - boardWidth' * maxStoneLength) / 2
+      marginY = max 0 $ (canvasHeight - boardHeight' * maxStoneLength) / 2
+
+  transform <- withScopedPtr (QTransform.new2x2 1 0 0 1 0 0) $ \txf -> do
+    QTransform.translate txf marginX marginY
+    QTransform.scale txf maxStoneLength maxStoneLength
+    QTransform.inverted txf
+
+  HPointF bx by <-
+    QTransform.mapPointF transform $ HPointF (fromIntegral x) (fromIntegral y)
+  let bx' = floor bx
+      by' = floor by
+  return $ if bx' < 0 || bx' >= boardWidth board ||
+              by' < 0 || by' >= boardHeight board
            then Nothing
-           else Just result
--}
+           else Just (bx', by')
 
 -- | Schedules the goban to repaint.
 redraw :: UiCtrl go ui => Goban ui -> IO ()
@@ -445,7 +469,7 @@ drawBoard me = do
     QPainter.fillRectWithColor painter (HRect 0 0 widgetWidth widgetHeight) boardBgColor
 
     -- Switch to a coordinate system convenient for drawing the board.
-    applyBoardCoordinates board painter widgetWidth widgetHeight
+    applyBoardCoordinates painter board widgetWidth widgetHeight
 
     forIndexM_ renderedCoords $ \y row ->
       forIndexM_ row $ \x renderedCoord -> do
