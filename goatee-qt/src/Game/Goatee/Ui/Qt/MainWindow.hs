@@ -24,7 +24,7 @@ module Game.Goatee.Ui.Qt.MainWindow (
   myWindow,
   ) where
 
-import Control.Monad (forM, forM_, join, liftM)
+import Control.Monad (forM, forM_, join, liftM, unless)
 import qualified Data.Foldable as F
 import Data.Functor (void)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
@@ -45,6 +45,7 @@ import Game.Goatee.Ui.Qt.InfoLine (InfoLine)
 -- TODO(Qt) import Game.Goatee.Ui.Qt.NodePropertiesPanel (NodePropertiesPanel)
 import qualified Game.Goatee.Ui.Qt.PlayPanel as PlayPanel
 import Game.Goatee.Ui.Qt.PlayPanel (PlayPanel)
+import qualified Graphics.UI.Qtah.Core.QEvent as QEvent
 import qualified Graphics.UI.Qtah.Core.QObject as QObject
 import qualified Graphics.UI.Qtah.Core.Types as Qt
 import Graphics.UI.Qtah.Event (onEvent)
@@ -216,8 +217,10 @@ create ui = do
         return True
       _ -> return False
 
-  onEvent window $ \(_ :: QCloseEvent.QCloseEvent) -> do
-    fileClose ui
+  onEvent window $ \(evt :: QCloseEvent.QCloseEvent) -> do
+    close <- fileClose ui
+    -- Need to explicitly ignore this event to prevent the window from closing.
+    unless close $ QEvent.ignore evt
     return True
 
   QWidget.setFocus $ Goban.myWidget goban
