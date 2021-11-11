@@ -30,7 +30,7 @@ import qualified Data.Map as Map
 import Data.Map (Map)
 import Data.Maybe (fromJust, isJust)
 import Data.Tree (drawTree, unfoldTree)
-import Foreign.Hoppy.Runtime (withScopedPtr)
+import Foreign.Hoppy.Runtime (fromContents, withScopedPtr)
 import Game.Goatee.Common
 import Game.Goatee.Lib.Board hiding (isValidMove)
 import Game.Goatee.Lib.Monad (
@@ -53,6 +53,7 @@ import Graphics.UI.Qtah.Core.HRect (HRect (HRect))
 import Graphics.UI.Qtah.Core.HPointF (HPointF (HPointF))
 import qualified Graphics.UI.Qtah.Core.QEvent as QEvent
 import Graphics.UI.Qtah.Core.QEvent (QEvent)
+import Graphics.UI.Qtah.Core.QVector.QPointF (QVectorQPointF)
 import qualified Graphics.UI.Qtah.Core.Types as Qt
 import Graphics.UI.Qtah.Core.Types (QtMouseButton)
 import Graphics.UI.Qtah.Core.Types (QReal)
@@ -68,6 +69,8 @@ import Graphics.UI.Qtah.Gui.QPainter (QPainter)
 import Graphics.UI.Qtah.Gui.QPaintEvent (QPaintEvent)
 import qualified Graphics.UI.Qtah.Gui.QPen as QPen
 import Graphics.UI.Qtah.Gui.QPen (QPen)
+import qualified Graphics.UI.Qtah.Gui.QPolygonF as QPolygonF
+import Graphics.UI.Qtah.Gui.QPolygonF (QPolygonF)
 import qualified Graphics.UI.Qtah.Gui.QTransform as QTransform
 import qualified Graphics.UI.Qtah.Widgets.QWidget as QWidget
 import Graphics.UI.Qtah.Widgets.QWidget (QWidget)
@@ -489,6 +492,11 @@ data DrawingImplements = DrawingImplements
   , starBrush :: QBrush
   , stonePen :: Color -> QPen
   , stoneBrush :: Color -> QBrush
+  , markPen :: Maybe Color -> QPen
+  , markTrianglePolygon :: QPolygonF
+  , markSquarePolygon :: QPolygonF
+  , markSelectedPolygon :: QPolygonF
+  , noBrush :: QBrush
   }
 
 withDrawingImplements :: (DrawingImplements -> IO a) -> IO a
@@ -500,14 +508,26 @@ withDrawingImplements action =
   withScopedPtr (QPen.newWithColor $ stoneBorderColor Black) $ \blackStonePen ->
   withScopedPtr (QPen.newWithColor $ stoneBorderColor White) $ \whiteStonePen ->
   withScopedPtr (QBrush.newWithColor $ stoneColor Black) $ \blackStoneBrush ->
-  withScopedPtr (QBrush.newWithColor $ stoneColor White) $ \whiteStoneBrush -> do
+  withScopedPtr (QBrush.newWithColor $ stoneColor White) $ \whiteStoneBrush ->
+  withScopedPtr (QPen.newWithColor blackStoneColor) $ \blackMarkPen ->
+  withScopedPtr (QPen.newWithColor whiteStoneColor) $ \whiteMarkPen ->
+  withScopedPtr (withScopedPtr (fromContents markTrianglePoints :: IO QVectorQPointF)
+                 QPolygonF.newWithPoints) $ \markTrianglePolygon ->
+  withScopedPtr (withScopedPtr (fromContents markSquarePoints :: IO QVectorQPointF)
+                 QPolygonF.newWithPoints) $ \markSquarePolygon ->
+  withScopedPtr (withScopedPtr (fromContents markSelectedPoints :: IO QVectorQPointF)
+                 QPolygonF.newWithPoints) $ \markSelectedPolygon ->
+  withScopedPtr QBrush.new $ \noBrush -> do
     QPen.setCosmetic gridPen True
     QPen.setCosmetic gridBorderPen True
     QPen.setWidth gridPen 1
     QPen.setWidth gridBorderPen 2
     QPen.setWidth starPen 0
-    QPen.setWidthF blackStonePen stoneBorderThickness
-    QPen.setWidthF whiteStonePen stoneBorderThickness
+    forM_ [blackStonePen, whiteStonePen] $ \pen ->
+      QPen.setWidthF pen stoneBorderThickness
+    forM_ [blackMarkPen, whiteMarkPen] $ \pen -> do
+      QPen.setWidthF pen 0.1
+      QPen.setJoinStyle pen Qt.MiterJoin
 
     let implements = DrawingImplements
           { gridPen = gridPen
@@ -520,6 +540,14 @@ withDrawingImplements action =
           , stoneBrush = \color -> case color of
               Black -> blackStoneBrush
               White -> whiteStoneBrush
+          , markPen = \color -> case color of
+              Nothing -> blackMarkPen
+              Just White -> blackMarkPen
+              Just Black -> whiteMarkPen
+          , markTrianglePolygon = markTrianglePolygon
+          , markSquarePolygon = markSquarePolygon
+          , markSelectedPolygon = markSelectedPolygon
+          , noBrush = noBrush
           }
 
     action implements
@@ -549,7 +577,7 @@ drawCoord painter implements board x y renderedCoord = do
             when (coordStar coord) $ drawStar painter implements)
         (\color -> drawStone painter implements color) $
     coordStone coord
-  -- TODO maybe (return ()) (drawMark $ coordStone coord) $ coordMark coord
+  maybe (return ()) (drawMark painter implements $ coordStone coord) $ coordMark coord
   {- TODO
   case (current, variation) of
     -- With @VariationMode ShowChildVariations True@, this is the case of an
@@ -632,34 +660,25 @@ drawStar painter implements = do
             rectangle (cx - 2 * pixel) (cy - 2 * pixel) (3 * pixel) (3 * pixel)
             fill
             setAntialias AntialiasDefault
+-}
 
 -- | Draws the given mark on the current point.  The color should be that of the
 -- stone on the point, if there is one; it determines the color of the mark.
-drawMark :: Maybe Color -> Mark -> Render ()
-drawMark stone mark = do
+drawMark :: QPainter -> DrawingImplements -> Maybe Color -> Mark -> IO ()
+drawMark painter implements stone mark = do
+  QPainter.setRenderHint painter QPainter.Antialiasing
+  QPainter.setPen painter $ markPen implements stone
+  QPainter.setBrush painter $ noBrush implements
+
   case mark of
-    MarkCircle -> arc 0.5 0.5 0.25 0 pi_2
-    MarkTriangle -> do moveTo trianglePoint1X trianglePoint1Y
-                       lineTo trianglePoint2X trianglePoint2Y
-                       lineTo trianglePoint3X trianglePoint3Y
-                       closePath
-    MarkSquare -> do moveTo 0.25 0.25
-                     lineTo 0.25 0.75
-                     lineTo 0.75 0.75
-                     lineTo 0.75 0.25
-                     closePath
-    MarkX -> do moveTo 0.25 0.25
-                lineTo 0.75 0.75
-                moveTo 0.25 0.75
-                lineTo 0.75 0.25
-    MarkSelected -> do moveTo 0.2 0.5
-                       lineTo 0.5 0.8
-                       lineTo 0.8 0.5
-                       lineTo 0.5 0.2
-                       closePath
-  setRgb $ coordAnnotationStrokeColor stone
-  setLineWidth 0.1
-  stroke
+    MarkCircle ->
+      QPainter.drawEllipsePointF painter (HPointF 0.5 0.5) 0.25 0.25
+    MarkTriangle -> QPainter.drawConvexPolygonF painter $ markTrianglePolygon implements
+    MarkSquare -> QPainter.drawConvexPolygonF painter $ markSquarePolygon implements
+    MarkSelected -> QPainter.drawConvexPolygonF painter $ markSelectedPolygon implements
+    MarkX -> do
+      QPainter.drawLinePointF painter (HPointF 0.25 0.25) (HPointF 0.75 0.75)
+      QPainter.drawLinePointF painter (HPointF 0.25 0.75) (HPointF 0.75 0.25)
 
 -- The coordinates for inscribing a triangle within a unit circle centered about
 -- @(0.5, 0.5)@, with radius @triangleRadius@.
@@ -673,6 +692,30 @@ trianglePoint2Y = 0.5 + triangleRadius * 0.5 {-sin (pi / 6)-}
 trianglePoint3X = 0.5 + triangleRadius * cos (pi / 6)
 trianglePoint3Y = 0.5 + triangleRadius * 0.5 {-sin (pi / 6)-}
 
+markTrianglePoints :: [HPointF]
+markTrianglePoints =
+  [ HPointF trianglePoint1X trianglePoint1Y
+  , HPointF trianglePoint2X trianglePoint2Y
+  , HPointF trianglePoint3X trianglePoint3Y
+  ]
+
+markSquarePoints :: [HPointF]
+markSquarePoints =
+  [ HPointF 0.25 0.25
+  , HPointF 0.75 0.25
+  , HPointF 0.75 0.75
+  , HPointF 0.25 0.75
+  ]
+
+markSelectedPoints :: [HPointF]
+markSelectedPoints =
+  [ HPointF 0.2 0.5
+  , HPointF 0.5 0.2
+  , HPointF 0.8 0.5
+  , HPointF 0.5 0.8
+  ]
+
+{-
 -- | Draws a line between the given board points.  Expects the context to be
 -- already set up to draw.
 drawLine :: Coord -> Coord -> Render ()
