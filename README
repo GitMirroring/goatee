@@ -10,14 +10,20 @@ portable library for manipulating SGF files, to build UIs and tools.  Goatee
 aims to be full-featured, supporting all of the SGF spec and allowing for full
 customization of the game records you create.
 
-This repository contains three Cabal projects:
+This repository contains four Cabal packages:
 
-- goatee: The shared library for working with game records.
+- goatee: The shared library for working with game records.  Used by all UI
+  packages.
 
-- goatee-gtk: A GTK+ UI.  Depends on goatee.
+- goatee-gtk: A GTK+ UI.  This is the most feature-complete UI, but development
+  has stopped in favour of the Qt port.
 
-- goatee-wx: An initial prototype of a wxWidgets UI.  Depends on goatee.  Not
-  currently under development.
+- goatee-qt: A Qt UI.  This is a port of goatee-gtk that is currently in
+  development, and is intended to replace goatee-gtk.  It is missing features
+  and polish at the moment.
+
+- goatee-wx: An initial prototype of a wxWidgets UI.  No longer under
+  development.
 
 * Development
 
