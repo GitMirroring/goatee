@@ -181,6 +181,7 @@ create ui = do
   QSplitter.addWidget splitter $ Goban.myWidget goban
 
   controlsTabs <- QTabWidget.new
+  QWidget.setMinimumSizeRaw controlsTabs 100 0
   QSplitter.addWidget splitter controlsTabs
 
   playPanel <- PlayPanel.create ui
