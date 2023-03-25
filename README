@@ -2,7 +2,7 @@ Goatee - a monadic take on a 2,500-year-old board game
 
 Copyright 2014-2021 Bryan Gardiner
 
-Website: http://khumba.net/projects/goatee
+Website: https://khumba.net/projects/goatee
 
 Goatee is a Go library and game editor, written in Haskell.  It provides a GUI
 for recording, studying, and editing game records.  Underneath this is a

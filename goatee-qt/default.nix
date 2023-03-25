@@ -34,7 +34,7 @@ mkDerivation {
   ];
   executableHaskellDepends = [ base hoppy-runtime qtah' ];
   testHaskellDepends = [ base HUnit ];
-  homepage = "http://khumba.net/projects/goatee";
+  homepage = "https://khumba.net/projects/goatee";
   description = "A monadic take on a 2,500-year-old board game - Qt UI";
   license = lib.licenses.agpl3Plus;
 

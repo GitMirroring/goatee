@@ -33,7 +33,7 @@ applicationCopyright = "Copyright 2014-2021 Bryan Gardiner"
 
 -- | The home page for Goatee on the web.
 applicationWebsite :: String
-applicationWebsite = "http://khumba.net/projects/goatee"
+applicationWebsite = "https://khumba.net/projects/goatee"
 
 -- | A list of contributors to Goatee.
 applicationAuthors :: [String]

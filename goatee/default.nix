@@ -27,7 +27,7 @@ mkDerivation {
     base containers mtl parsec template-haskell
   ];
   testHaskellDepends = [ base containers HUnit mtl parsec ];
-  homepage = "http://khumba.net/projects/goatee";
+  homepage = "https://khumba.net/projects/goatee";
   description = "A monadic take on a 2,500-year-old board game - library";
   license = lib.licenses.agpl3Plus;
 }

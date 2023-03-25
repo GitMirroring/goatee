@@ -24,7 +24,7 @@ mkDerivation {
   isExecutable = true;
   enableSeparateDataOutput = true;
   executableHaskellDepends = [ base goatee wx wxcore ];
-  homepage = "http://khumba.net/projects/goatee";
+  homepage = "https://khumba.net/projects/goatee";
   description = "A monadic take on a 2,500-year-old board game - wxWidgets UI";
   license = lib.licenses.agpl3Plus;
 }
