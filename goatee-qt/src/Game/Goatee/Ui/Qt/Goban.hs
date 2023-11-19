@@ -139,6 +139,20 @@ stoneBorderColor color = case color of
 stoneBorderThickness :: QReal
 stoneBorderThickness = 0.03
 
+-- | The fill colour of the dot shown over the last played stone.
+currentStoneMarkerColor :: Rgb
+currentStoneMarkerColor = rgb 0 0 255
+
+-- | The radius of the dot shown over the last played stone.  Percentage of
+-- coordinate size, in @[0, 1]@.
+currentStoneMarkerRadius :: QReal
+currentStoneMarkerRadius = 0.15
+
+-- | The border thickness of the dot shown over the last played stone.
+-- Percentage of coordinate size, in @[0, 1]@.
+currentStoneMarkerBorderThickness :: QReal
+currentStoneMarkerBorderThickness = 0.02
+
 -- | The radius of small circles that are overlaid on points to indicate that
 -- move variations exist.  Percentage of coordinate size, in @[0, 1]@.
 stoneVariationRadius :: QReal
@@ -498,6 +512,10 @@ data DrawingImplements = DrawingImplements
   , starBrush :: QBrush
   , stonePen :: Color -> QPen
   , stoneBrush :: Color -> QBrush
+  , currentStoneMarkerPen :: QPen
+  , currentStoneMarkerBrush :: QBrush
+  , variationMarkerPen :: Color -> QPen
+  , variationMarkerBrush :: Color -> QBrush
   , markPen :: Maybe Color -> QPen
   , markTrianglePolygon :: QPolygonF
   , markSquarePolygon :: QPolygonF
@@ -515,6 +533,12 @@ withDrawingImplements action =
   withScopedPtr (QPen.newWithColor $ stoneBorderColor White) $ \whiteStonePen ->
   withScopedPtr (QBrush.newWithColor $ stoneColor Black) $ \blackStoneBrush ->
   withScopedPtr (QBrush.newWithColor $ stoneColor White) $ \whiteStoneBrush ->
+  withScopedPtr (QPen.newWithColor $ stoneColor Black) $ \currentStoneMarkerPen ->
+  withScopedPtr (QBrush.newWithColor $ currentStoneMarkerColor) $ \currentStoneMarkerBrush ->
+  withScopedPtr (QPen.newWithColor $ stoneBorderColor Black) $ \blackVariationMarkerPen ->
+  withScopedPtr (QPen.newWithColor $ stoneBorderColor White) $ \whiteVariationMarkerPen ->
+  withScopedPtr (QBrush.newWithColor $ stoneColor Black) $ \blackVariationMarkerBrush ->
+  withScopedPtr (QBrush.newWithColor $ stoneColor White) $ \whiteVariationMarkerBrush ->
   withScopedPtr (QPen.newWithColor blackStoneColor) $ \blackMarkPen ->
   withScopedPtr (QPen.newWithColor whiteStoneColor) $ \whiteMarkPen ->
   withScopedPtr (withScopedPtr (fromContents markTrianglePoints :: IO QVectorQPointF)
@@ -534,6 +558,9 @@ withDrawingImplements action =
     forM_ [blackMarkPen, whiteMarkPen] $ \pen -> do
       QPen.setWidthF pen 0.1
       QPen.setJoinStyle pen Qt.MiterJoin
+    QPen.setWidthF currentStoneMarkerPen currentStoneMarkerBorderThickness
+    QPen.setWidthF blackVariationMarkerPen stoneVariationBorderThickness
+    QPen.setWidthF whiteVariationMarkerPen stoneVariationBorderThickness
 
     let implements = DrawingImplements
           { gridPen = gridPen
@@ -546,6 +573,14 @@ withDrawingImplements action =
           , stoneBrush = \color -> case color of
               Black -> blackStoneBrush
               White -> whiteStoneBrush
+          , currentStoneMarkerPen = currentStoneMarkerPen
+          , currentStoneMarkerBrush = currentStoneMarkerBrush
+          , variationMarkerPen = \color -> case color of
+              Black -> blackVariationMarkerPen
+              White -> whiteVariationMarkerPen
+          , variationMarkerBrush = \color -> case color of
+              Black -> blackVariationMarkerBrush
+              White -> whiteVariationMarkerBrush
           , markPen = \color -> case color of
               Nothing -> blackMarkPen
               Just White -> blackMarkPen
@@ -584,17 +619,13 @@ drawCoord painter implements board x y renderedCoord = do
         (\color -> drawStone painter implements color) $
     coordStone coord
   maybe (return ()) (drawMark painter implements $ coordStone coord) $ coordMark coord
-  {- TODO
   case (current, variation) of
     -- With @VariationMode ShowChildVariations True@, this is the case of an
     -- immediately recaptured ko.  With @ShowCurrentVariations@ and a valid SGF
     -- this case shouldn't happen.
-    (True, Just variation') -> do drawCurrent True
-                                  drawVariation variation' True
-    (True, _) -> drawCurrent False
-    (_, Just variation') -> drawVariation variation' False
+    (True, _) -> drawCurrent painter implements
+    (_, Just variation') -> drawVariation painter implements variation'
     _ -> return ()
-  -}
   -- Restore the coordinate system for the next stone.
   QPainter.translateRaw painter (-x') (-y')
 
@@ -754,30 +785,43 @@ drawArrow (fromIntegral -> x0, fromIntegral -> y0)
   stroke
   rotate (-angle)
   translate (-tx) (-ty)
+--}
 
--- | Draws a dot via 'drawSmallDot' to indicate that a variation is available
--- where the given player plays a stone here.  The dot is of the given color.
--- If the boolean is true, then a semicircle is drawn that will not overlap with
--- a similar semicircle drawn by 'drawCurrent'.
-drawVariation :: Color -> Bool -> Render ()
-drawVariation stone half =
-  let angle0 = if half then pi_1_75 else 0
-      angle1 = if half then pi_0_75 else pi_2
-  in drawSmallDot (stoneColor stone) (stoneBorderColor stone) angle0 angle1
+-- | Draws a dot to indicate that a variation is available where the given
+-- player plays a stone here.  The dot is of the given color.
+drawVariation :: QPainter -> DrawingImplements -> Color -> IO ()
+drawVariation painter implements color = do
+  -- Use antialiasing for smooth stones.
+  QPainter.setRenderHint painter QPainter.Antialiasing
 
--- | Draws a dot via 'drawSmallDot' to indicate that the current coordinate was
--- played on in the current node.  If the boolean is true, then a semicircle is
--- drawn that will not overlap with a similar semicircle drawn by
--- 'drawVariation'.
-drawCurrent :: Bool -> Render ()
-drawCurrent half =
-  let angle0 = if half then pi_0_75 else 0
-      angle1 = if half then pi_1_75 else pi_2
-  in drawSmallDot (0,0,1) (0,0,0) angle0 angle1
+  QPainter.setPen painter $ variationMarkerPen implements color
+  QPainter.setBrush painter $ variationMarkerBrush implements color
 
+  QPainter.drawEllipsePointF painter
+    (HPointF 0.5 0.5)
+    stoneVariationRadius
+    stoneVariationRadius
+
+-- | Draws a dot to indicate that the current coordinate was played on in the
+-- current node.
+drawCurrent :: QPainter -> DrawingImplements -> IO ()
+drawCurrent painter implements = do
+  -- Use antialiasing for smooth stones.
+  QPainter.setRenderHint painter QPainter.Antialiasing
+
+  QPainter.setPen painter $ currentStoneMarkerPen implements
+  QPainter.setBrush painter $ currentStoneMarkerBrush implements
+
+  QPainter.drawEllipsePointF painter
+    (HPointF 0.5 0.5)
+    currentStoneMarkerRadius
+    currentStoneMarkerRadius
+
+{-
 -- | Draws a small filled arc centered on the current coordinate being drawn.
 drawSmallDot :: Rgb -> Rgb -> Double -> Double -> Render ()
 drawSmallDot fill border angle0 angle1 = do
+
   arc 0.5 0.5 stoneVariationRadius angle0 angle1
   setRgb fill
   fillPreserve
