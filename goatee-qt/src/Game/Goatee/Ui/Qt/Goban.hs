@@ -24,13 +24,14 @@ module Game.Goatee.Ui.Qt.Goban (
   ) where
 
 import Control.Monad ((<=<), forM_, liftM, unless, void, when)
+import Data.Bits (zeroBits)
 import qualified Data.Foldable as F
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import qualified Data.Map as Map
 import Data.Map (Map)
 import Data.Maybe (fromJust, isJust)
 import Data.Tree (drawTree, unfoldTree)
-import Foreign.Hoppy.Runtime (fromContents, withScopedPtr)
+import Foreign.Hoppy.Runtime (fromContents, toCppEnum, withScopedPtr)
 import Game.Goatee.Common
 import Game.Goatee.Lib.Board hiding (isValidMove)
 import Game.Goatee.Lib.Monad (
@@ -62,6 +63,8 @@ import qualified Graphics.UI.Qtah.Gui.HColor as HColor
 import Graphics.UI.Qtah.Gui.HColor (HColor)
 import qualified Graphics.UI.Qtah.Gui.QBrush as QBrush
 import Graphics.UI.Qtah.Gui.QBrush (QBrush)
+import qualified Graphics.UI.Qtah.Gui.QKeyEvent as QKeyEvent
+import Graphics.UI.Qtah.Gui.QKeyEvent (QKeyEvent)
 import qualified Graphics.UI.Qtah.Gui.QMouseEvent as QMouseEvent
 import Graphics.UI.Qtah.Gui.QMouseEvent (QMouseEvent)
 import qualified Graphics.UI.Qtah.Gui.QPainter as QPainter
@@ -82,26 +85,26 @@ useHorizontalKeyNavigation :: Bool
 useHorizontalKeyNavigation = True
 
 -- Key handler code below requires that these keys don't use modifiers.
-keyNavActions :: UiCtrl go ui => Map String (ui -> IO ())
+keyNavActions :: UiCtrl go ui => Map Qt.QtKey (ui -> IO ())
 keyNavActions =
   Map.fromList $
   --map (fmap ((>> return ()) .))  -- Drop the booleans these actions return.
   map (fmap $ \action ui -> doUiGo ui $ void action)
       (if useHorizontalKeyNavigation
-       then [ ("Up", goLeft)
-            , ("Down", goRight)
-            , ("Left", goUp)
-            , ("Right", goDown 0)
+       then [ (Qt.KeyUp, goLeft)
+            , (Qt.KeyDown, goRight)
+            , (Qt.KeyLeft, goUp)
+            , (Qt.KeyRight, goDown 0)
             ]
-       else [ ("Up", goUp)
-            , ("Down", goDown 0)
-            , ("Left", goLeft)
-            , ("Right", goRight)
+       else [ (Qt.KeyUp, goUp)
+            , (Qt.KeyDown, goDown 0)
+            , (Qt.KeyLeft, goLeft)
+            , (Qt.KeyRight, goRight)
             ]) ++
-  [ ("Home", flip doUiGo goToRoot)
-  , ("End", flip doUiGo $ whileM (goDown 0) $ return ())
-  , ("Page_Up", flip doUiGo $ void $ andM $ replicate 10 goUp)
-  , ("Page_Down", flip doUiGo $ void $ andM $ replicate 10 $ goDown 0)
+  [ (Qt.KeyHome, flip doUiGo goToRoot)
+  , (Qt.KeyEnd, flip doUiGo $ whileM (goDown 0) $ return ())
+  , (Qt.KeyPageUp, flip doUiGo $ void $ andM $ replicate 10 goUp)
+  , (Qt.KeyPageDown, flip doUiGo $ void $ andM $ replicate 10 $ goDown 0)
   ]
 
 boardBgColor :: Rgb
@@ -243,29 +246,32 @@ create ui = do
 
       _ -> return False
 
-  {-
-  on drawingArea keyPressEvent $ do
-    key <- glibToString <$> eventKeyName
-    mods <- eventModifier
-    let km = (key, mods)
-    let maybeAction = Map.lookup key keyNavActions
-    cond (return False)
-      [(null mods && isJust maybeAction,
-        liftIO $ fromJust maybeAction ui >> return True),
+  onEvent widget $ \(e :: QKeyEvent) -> do
+    key :: Qt.QtKey <- toCppEnum . fromIntegral <$> QKeyEvent.key e
+    eventType <- QEvent.eventType e
+    case eventType of
+      QEvent.KeyPress -> do
+        mods <- QKeyEvent.modifiers e
+        let km = (key, mods)
+        let maybeAction = Map.lookup key keyNavActions
+        cond (return False)
+          [(isJust maybeAction && mods == zeroBits,
+            fromJust maybeAction ui >> return True),
 
-        -- Write a list of the current node's properties to the console.
-       (km == ("t", []), liftIO $ do
-           cursor <- readCursor ui
-           print $ nodeProperties $ cursorNode cursor
-           return True),
+            -- Write a list of the current node's properties to the console.
+           (km == (Qt.KeyT, zeroBits), do
+               cursor <- readCursor ui
+               print $ nodeProperties $ cursorNode cursor
+               return True),
 
-        -- Draw a tree rooted at the current node to the console.
-       (km == ("T", [Shift]), liftIO $ do
-           cursor <- readCursor ui
-           putStrLn $ drawTree $ flip unfoldTree (cursorNode cursor) $ \node ->
-             (show $ nodeProperties node, nodeChildren node)
-           return True)]
-  -}
+            -- Draw a tree rooted at the current node to the console.
+           (km == (Qt.KeyT, Qt.shiftModifier), do
+               cursor <- readCursor ui
+               putStrLn $ drawTree $ flip unfoldTree (cursorNode cursor) $ \node ->
+                 (show $ nodeProperties node, nodeChildren node)
+               return True)]
+
+      _ -> return False  -- Other event types.
 
   initialize me
   return me
