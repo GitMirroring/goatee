@@ -289,14 +289,14 @@ create ui = do
     modifyModes ui $ \modes -> return modes { uiHighlightCurrentMovesMode = checked }
 
   viewStonesActionGroup <- QActionGroup.new owner
-  viewStonesRegularModeAction <- QActionGroup.addNewAction viewStonesActionGroup "_Regular"
+  viewStonesRegularModeAction <- QActionGroup.addNewAction viewStonesActionGroup "&Regular"
   QAction.setCheckable viewStonesRegularModeAction True
   QAction.setToolTip viewStonesRegularModeAction "Regular Go: Render stones on the board normally."
   viewStonesOneColorModeAction <- QActionGroup.addNewAction viewStonesActionGroup "&One-color"
   QAction.setCheckable viewStonesOneColorModeAction True
   QAction.setToolTip viewStonesOneColorModeAction
     "One-color Go: Both players use the same color stones."
-  viewStonesBlindModeAction <- QActionGroup.addNewAction viewStonesActionGroup "_Blind"
+  viewStonesBlindModeAction <- QActionGroup.addNewAction viewStonesActionGroup "&Blind"
   QAction.setCheckable viewStonesBlindModeAction True
   QAction.setToolTip viewStonesBlindModeAction "Blind Go: No stones are visible on the board."
 
