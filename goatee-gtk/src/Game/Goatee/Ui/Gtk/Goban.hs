@@ -510,9 +510,9 @@ drawCoord board gridWidth gridBorderWidth x y renderedCoord = do
   maybe (when (coordStar coord) drawStar) drawStone $ coordStone coord
   maybe (return ()) (drawMark $ coordStone coord) $ coordMark coord
   case (current, variation) of
-    -- With @VariationMode ShowChildVariations True@, this is the case of an
-    -- immediately recaptured ko.  With @ShowCurrentVariations@ and a valid SGF
-    -- this case shouldn't happen.
+    -- This is the case of @VariationMode ShowChildVariations True@ with a
+    -- suicide play followed by an immediate fill.  Of course, this shouldn't
+    -- normally happen.
     (True, Just variation') -> do drawCurrent True
                                   drawVariation variation' True
     (True, _) -> drawCurrent False

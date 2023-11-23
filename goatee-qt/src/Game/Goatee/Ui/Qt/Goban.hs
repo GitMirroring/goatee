@@ -69,6 +69,7 @@ import qualified Graphics.UI.Qtah.Gui.QMouseEvent as QMouseEvent
 import Graphics.UI.Qtah.Gui.QMouseEvent (QMouseEvent)
 import qualified Graphics.UI.Qtah.Gui.QPainter as QPainter
 import Graphics.UI.Qtah.Gui.QPainter (QPainter)
+import qualified Graphics.UI.Qtah.Gui.QPainterPath as QPainterPath
 import Graphics.UI.Qtah.Gui.QPaintEvent (QPaintEvent)
 import qualified Graphics.UI.Qtah.Gui.QPen as QPen
 import Graphics.UI.Qtah.Gui.QPen (QPen)
@@ -620,11 +621,13 @@ drawCoord painter implements board x y renderedCoord = do
     coordStone coord
   maybe (return ()) (drawMark painter implements $ coordStone coord) $ coordMark coord
   case (current, variation) of
-    -- With @VariationMode ShowChildVariations True@, this is the case of an
-    -- immediately recaptured ko.  With @ShowCurrentVariations@ and a valid SGF
-    -- this case shouldn't happen.
-    (True, _) -> drawCurrent painter implements
-    (_, Just variation') -> drawVariation painter implements variation'
+    -- This is the case of @VariationMode ShowChildVariations True@ with a
+    -- suicide play followed by an immediate fill.  Of course, this shouldn't
+    -- normally happen.
+    (True, Just variation') -> do drawCurrent painter implements True
+                                  drawVariation painter implements variation' True
+    (True, _) -> drawCurrent painter implements False
+    (_, Just variation') -> drawVariation painter implements variation' False
     _ -> return ()
   -- Restore the coordinate system for the next stone.
   QPainter.translateRaw painter (-x') (-y')
@@ -789,33 +792,57 @@ drawArrow (fromIntegral -> x0, fromIntegral -> y0)
 
 -- | Draws a dot to indicate that a variation is available where the given
 -- player plays a stone here.  The dot is of the given color.
-drawVariation :: QPainter -> DrawingImplements -> Color -> IO ()
-drawVariation painter implements color = do
+--
+-- If @half@ is true, then only draws the bottom half of the stone, from 225deg
+-- to 45deg, so as not to overlap with 'drawCurrent'.
+drawVariation :: QPainter -> DrawingImplements -> Color -> Bool -> IO ()
+drawVariation painter implements color half = do
   -- Use antialiasing for smooth stones.
   QPainter.setRenderHint painter QPainter.Antialiasing
 
   QPainter.setPen painter $ variationMarkerPen implements color
   QPainter.setBrush painter $ variationMarkerBrush implements color
 
-  QPainter.drawEllipsePointF painter
-    (HPointF 0.5 0.5)
-    stoneVariationRadius
-    stoneVariationRadius
+  if half
+    then let x = 0.5 - stoneVariationRadius
+             w = 2 * stoneVariationRadius
+             startAngle = 225
+             spanAngle = 180
+         in withScopedPtr QPainterPath.new $ \path -> do
+           QPainterPath.arcMoveToRaw path x x w w startAngle
+           QPainterPath.arcToRaw path x x w w startAngle spanAngle
+           QPainter.drawPath painter path
+    else QPainter.drawEllipsePointF painter
+           (HPointF 0.5 0.5)
+           stoneVariationRadius
+           stoneVariationRadius
 
 -- | Draws a dot to indicate that the current coordinate was played on in the
 -- current node.
-drawCurrent :: QPainter -> DrawingImplements -> IO ()
-drawCurrent painter implements = do
+--
+-- If @half@ is true, then only draws the top half of the stone, from 45deg to
+-- 225deg, so as not to overlap with 'drawVariation'.
+drawCurrent :: QPainter -> DrawingImplements -> Bool -> IO ()
+drawCurrent painter implements half = do
   -- Use antialiasing for smooth stones.
   QPainter.setRenderHint painter QPainter.Antialiasing
 
   QPainter.setPen painter $ currentStoneMarkerPen implements
   QPainter.setBrush painter $ currentStoneMarkerBrush implements
 
-  QPainter.drawEllipsePointF painter
-    (HPointF 0.5 0.5)
-    currentStoneMarkerRadius
-    currentStoneMarkerRadius
+  if half
+    then let x = 0.5 - stoneVariationRadius
+             w = 2 * stoneVariationRadius
+             startAngle = 45
+             spanAngle = 180
+         in withScopedPtr QPainterPath.new $ \path -> do
+           QPainterPath.arcMoveToRaw path x x w w startAngle
+           QPainterPath.arcToRaw path x x w w startAngle spanAngle
+           QPainter.drawPath painter path
+    else QPainter.drawEllipsePointF painter
+          (HPointF 0.5 0.5)
+          currentStoneMarkerRadius
+          currentStoneMarkerRadius
 
 {-
 -- | Draws a small filled arc centered on the current coordinate being drawn.
