@@ -70,6 +70,7 @@ import Graphics.UI.Qtah.Gui.QMouseEvent (QMouseEvent)
 import qualified Graphics.UI.Qtah.Gui.QPainter as QPainter
 import Graphics.UI.Qtah.Gui.QPainter (QPainter)
 import qualified Graphics.UI.Qtah.Gui.QPainterPath as QPainterPath
+import Graphics.UI.Qtah.Gui.QPainterPath (QPainterPath)
 import Graphics.UI.Qtah.Gui.QPaintEvent (QPaintEvent)
 import qualified Graphics.UI.Qtah.Gui.QPen as QPen
 import Graphics.UI.Qtah.Gui.QPen (QPen)
@@ -177,6 +178,10 @@ dimmedPointOpacity = 0.3
 -- point, or one with a stone of the given color.
 coordAnnotationStrokeColor :: Maybe Color -> Rgb
 coordAnnotationStrokeColor = maybe blackStoneColor stoneBorderColor
+
+-- | For line and arrow annotations, the colour of the line.
+boardAnnotationLineColor :: Rgb
+boardAnnotationLineColor = rgb 0 0 0
 
 -- | For line and arrow annotations, the width of the line.  1 is the width of a
 -- stone.
@@ -502,7 +507,36 @@ drawBoard me = do
         when (coordVisible coord) $
           drawCoord painter implements board x y renderedCoord
 
-    -- TODO Draw non-CoordState-based annotations.
+    -- Draw non-CoordState-based annotations.
+    -- Lines:
+    unless (null (boardLines board)) $ do
+      QPainter.setRenderHint painter QPainter.Antialiasing
+      QPainter.setPen painter $ annotationLinePen implements
+      forM_ (boardLines board) $ \(Line from to) -> drawLine painter from to
+
+    -- Arrows:
+    unless (null (boardArrows board)) $ do
+      QPainter.setRenderHint painter QPainter.Antialiasing
+      withScopedPtr (QPen.newWithColor boardAnnotationLineColor) $ \arrowheadPen ->
+        withScopedPtr (QBrush.newWithColor boardAnnotationLineColor) $ \arrowheadBrush ->
+        withScopedPtr QPainterPath.new $ \arrowheadPath -> do
+
+        QPen.setCapStyle arrowheadPen Qt.FlatCap
+        QPen.setWidth arrowheadPen 0
+
+        QPainterPath.moveToPointF arrowheadPath (HPointF 0 (-boardAnnotationArrowWidth))
+        QPainterPath.lineToPointF arrowheadPath (HPointF 0 boardAnnotationArrowWidth)
+        QPainterPath.lineToPointF arrowheadPath (HPointF boardAnnotationArrowPullback 0)
+        QPainterPath.closeSubpath arrowheadPath
+
+        forM_ (boardArrows board) $ \(from, to) ->
+          drawArrow painter
+                    (annotationLinePen implements)
+                    arrowheadPen
+                    arrowheadBrush
+                    arrowheadPath
+                    from
+                    to
 
   return ()
 
@@ -521,6 +555,7 @@ data DrawingImplements = DrawingImplements
   , markTrianglePolygon :: QPolygonF
   , markSquarePolygon :: QPolygonF
   , markSelectedPolygon :: QPolygonF
+  , annotationLinePen :: QPen
   , noBrush :: QBrush
   }
 
@@ -548,6 +583,7 @@ withDrawingImplements action =
                  QPolygonF.newWithPoints) $ \markSquarePolygon ->
   withScopedPtr (withScopedPtr (fromContents markSelectedPoints :: IO QVectorQPointF)
                  QPolygonF.newWithPoints) $ \markSelectedPolygon ->
+  withScopedPtr (QPen.newWithColor boardAnnotationLineColor) $ \annotationLinePen ->
   withScopedPtr QBrush.new $ \noBrush -> do
     QPen.setCosmetic gridPen True
     QPen.setCosmetic gridBorderPen True
@@ -562,6 +598,8 @@ withDrawingImplements action =
     QPen.setWidthF currentStoneMarkerPen currentStoneMarkerBorderThickness
     QPen.setWidthF blackVariationMarkerPen stoneVariationBorderThickness
     QPen.setWidthF whiteVariationMarkerPen stoneVariationBorderThickness
+    QPen.setCapStyle annotationLinePen Qt.FlatCap
+    QPen.setWidthF annotationLinePen boardAnnotationLineWidth
 
     let implements = DrawingImplements
           { gridPen = gridPen
@@ -589,6 +627,7 @@ withDrawingImplements action =
           , markTrianglePolygon = markTrianglePolygon
           , markSquarePolygon = markSquarePolygon
           , markSelectedPolygon = markSelectedPolygon
+          , annotationLinePen = annotationLinePen
           , noBrush = noBrush
           }
 
@@ -755,40 +794,47 @@ markSelectedPoints =
   , HPointF 0.5 0.8
   ]
 
-{-
 -- | Draws a line between the given board points.  Expects the context to be
 -- already set up to draw.
-drawLine :: Coord -> Coord -> Render ()
-drawLine (fromIntegral -> x0, fromIntegral -> y0)
-         (fromIntegral -> x1, fromIntegral -> y1) = do
-  moveTo (x0 + 0.5) (y0 + 0.5)
-  lineTo (x1 + 0.5) (y1 + 0.5)
-  stroke
+drawLine :: QPainter -> Coord -> Coord -> IO ()
+drawLine painter
+         (fromIntegral -> x0, fromIntegral -> y0)
+         (fromIntegral -> x1, fromIntegral -> y1) =
+  QPainter.drawLinePointF painter
+    (HPointF (x0 + 0.5) (y0 + 0.5))
+    (HPointF (x1 + 0.5) (y1 + 0.5))
 
 -- | Draws an arrow from the first point to the second point.  Expects the
 -- context to be already set up to draw.
-drawArrow :: Coord -> Coord -> Render ()
-drawArrow (fromIntegral -> x0, fromIntegral -> y0)
+drawArrow :: QPainter -> QPen -> QPen -> QBrush -> QPainterPath -> Coord -> Coord -> IO ()
+drawArrow painter
+          linePen
+          arrowheadPen
+          arrowheadBrush
+          arrowheadPath
+          (fromIntegral -> x0, fromIntegral -> y0)
           (fromIntegral -> x1, fromIntegral -> y1) = do
-  let angle = atan ((y1 - y0) / (x1 - x0)) + if x0 <= x1 then 0 else pi
-      len = sqrt ((y1 - y0)**2 + (x1 - x0)**2) - boardAnnotationLineWidth
-      tx = x0 + 0.5
-      ty = y0 + 0.5
   -- Set up user space so that we can draw the line from (0,0) to
   -- (0,lineLength).
-  translate tx ty
-  rotate angle
-  moveTo 0 0
-  lineTo len 0
-  stroke
-  moveTo len 0
-  lineTo (len - boardAnnotationArrowPullback) boardAnnotationArrowWidth
-  lineTo (len - boardAnnotationArrowPullback) (-boardAnnotationArrowWidth)
-  closePath
-  stroke
-  rotate (-angle)
-  translate (-tx) (-ty)
---}
+  let angle = atan ((y1 - y0) / (x1 - x0)) + if x0 <= x1 then 0 else pi
+      len = sqrt ((y1 - y0)**2 + (x1 - x0)**2) - boardAnnotationArrowPullback
+      tx = x0 + 0.5
+      ty = y0 + 0.5
+  QPainter.translateRaw painter tx ty
+  QPainter.rotate painter (angle * radToDeg)
+
+  QPainter.setPen painter linePen
+  QPainter.drawLinePointF painter (HPointF 0 0) (HPointF len 0)
+
+  QPainter.translateRaw painter len 0
+  QPainter.setPen painter arrowheadPen
+  QPainter.setBrush painter arrowheadBrush
+  QPainter.drawPath painter arrowheadPath
+
+  -- Undo all transformations.
+  QPainter.translateRaw painter (-len) 0
+  QPainter.rotate painter (-angle * radToDeg)
+  QPainter.translateRaw painter (-tx) (-ty)
 
 -- | Draws a dot to indicate that a variation is available where the given
 -- player plays a stone here.  The dot is of the given color.
@@ -877,6 +923,9 @@ pi_0_75 = pi * 0.75
 pi_1_75 = pi * 1.75
 pi_2 = pi * 2
 -}
+
+radToDeg :: Floating a => a
+radToDeg = 180 / pi
 
 type Rgb = HColor
 
